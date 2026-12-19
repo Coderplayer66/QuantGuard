@@ -69,8 +69,8 @@ Measured on `N=1,000` samples each via `python3 scripts/run_redteam_benchmark.py
 
 | Mode | Samples | p50 | p95 | p99 | What Is Included |
 |---|---:|---:|---:|---:|---|
-| **Pure Rule Eval** (`record_attempt=False`) | 1,000 | `0.0294 ms` | `0.0326 ms` | `0.0383 ms` | Input sanitization + 8 locks + in-memory checks (no DB writes) |
-| **End-to-End Persisted** (`record_attempt=True`) | 1,000 | `0.0864 ms` | `0.1024 ms` | `0.1281 ms` | Full evaluation + SQLite WAL write (`synchronous=NORMAL`) + SHA-256 + HMAC-SHA256 audit row |
+| **Pure Rule Eval** (`record_attempt=False`) | 1,000 | `0.0294 ms` | `0.0317 ms` | `0.0378 ms` | Input sanitization + 8 locks + in-memory checks (no DB writes) |
+| **End-to-End Persisted** (`record_attempt=True`) | 1,000 | `0.0881 ms` | `0.1057 ms` | `0.1866 ms` | Full evaluation + SQLite WAL write (`synchronous=NORMAL`) + SHA-256 + HMAC-SHA256 audit row |
 
 > **SQLite `synchronous=NORMAL` Trade-off:** Under WAL mode, `NORMAL` avoids an `fsync` on every transaction for lower latency while remaining crash-safe against database corruption; however, an OS power loss may lose the last few committed transactions.
 

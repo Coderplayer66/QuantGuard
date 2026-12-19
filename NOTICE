@@ -10,5 +10,5 @@ Third-Party & Upstream Attributions:
   (https://github.com/Alan-su712/PrismQuant), licensed under the Apache License, Version 2.0.
 - The 8-Lock Pre-Trade Order Firewall, SQLite WAL Human-in-the-Loop proposal state machine,
   keyed HMAC-SHA256 audit chain verifier, tiered JSON-RPC 2.0 MCP Server, Sidecar REST proxy,
-  12-scenario adversarial red-team benchmark, and interactive Security Command Center UI
+  23-scenario adversarial red-team benchmark, and interactive Security Command Center UI
   are independently engineered for QuantGuard.

@@ -64,7 +64,7 @@
   "audit_chain": {
     "ok": true,
     "total_entries": 7,
-    "head_hash": "4f3465439969c509fa6a7c4e38fc556175f7e47475385549b361f4f9eafb6f73",
+    "head_hash": "1be275ba66fdcc36f419e6b5ead53c2118eef38125c70b870112558a6779b791",
     "broken_seq": null,
     "last_anchor_seq": 0,
     "unanchored_entries": 7,
@@ -89,30 +89,30 @@
       "entry_price": 100005.0,
       "leverage": 2,
       "stop_loss_price": 96500.0,
-      "updated_at": 1797661017.0042849,
-      "updated_at_utc": "2026-12-19T06:16:57.004Z"
+      "updated_at": 1797664992.2113972,
+      "updated_at_utc": "2026-12-19T07:23:12.211Z"
     }
   ],
   "open_stops": [
     {
-      "stop_id": "stp_1797661017_92a6d7b2",
+      "stop_id": "stp_1797664992_65cdd9e3",
       "venue": "bybit",
       "symbol": "BTCUSDT",
       "side": "SELL",
       "trigger_price": 96500.0,
       "qty": 0.006499675016249188,
       "status": "OPEN",
-      "created_at": 1797661017.0042849,
+      "created_at": 1797664992.2113972,
       "triggered_at": null
     }
   ],
   "proposals": [
     {
-      "proposal_id": "prop_1797660957_c7bc7b19",
-      "created_at": 1797660957.0042849,
-      "created_at_utc": "2026-12-19T06:15:57.004Z",
-      "expires_at": 1797661257.0042849,
-      "expires_at_utc": "2026-12-19T06:20:57.004Z",
+      "proposal_id": "prop_1797664932_6b6d1b5c",
+      "created_at": 1797664932.2113972,
+      "created_at_utc": "2026-12-19T07:22:12.211Z",
+      "expires_at": 1797665232.2113972,
+      "expires_at_utc": "2026-12-19T07:27:12.211Z",
       "status": "PENDING",
       "actor": "agent:claude",
       "venue": "binance",
@@ -146,10 +146,10 @@
         "actor_rolling_notional_usd": 0.0,
         "audit_hash": null,
         "effective_leverage": 2,
-        "eval_latency_ms": 0.0455,
+        "eval_latency_ms": 0.0465,
         "gross_open_notional_usd": 2500.0,
         "kill_switch_triggered": false,
-        "latency_ms": 0.0455,
+        "latency_ms": 0.0465,
         "locks": [
           {
             "code": "KILL_SWITCH_DISARMED",
@@ -211,14 +211,14 @@
         "message": "AI agent order $2,500.00 exceeds HITL threshold $1,000.00; queued for human TOTP approval.",
         "proposal_id": null,
         "reason_code": "HITL_APPROVAL_REQUIRED",
-        "total_latency_ms": 0.0455
+        "total_latency_ms": 0.0465
       }
     }
   ],
   "recent_decisions": [
     {
       "id": 5,
-      "ts_utc": "2026-12-19T06:16:57.004Z",
+      "ts_utc": "2026-12-19T07:23:12.211Z",
       "actor": "agent:strategy_bot",
       "venue": "bybit",
       "symbol": "BTCUSDT",
@@ -227,11 +227,11 @@
       "notional_usd": 650.0,
       "action": "ALLOW",
       "reason_code": "ALL_LOCKS_PASSED",
-      "latency_ms": 0.085
+      "latency_ms": 0.087
     },
     {
       "id": 4,
-      "ts_utc": "2026-12-19T06:15:57.004Z",
+      "ts_utc": "2026-12-19T07:22:12.211Z",
       "actor": "agent:claude",
       "venue": "binance",
       "symbol": "BTCUSDT",
@@ -240,11 +240,11 @@
       "notional_usd": 2500.0,
       "action": "HOLD_FOR_HUMAN_APPROVAL",
       "reason_code": "HITL_APPROVAL_REQUIRED",
-      "latency_ms": 0.046
+      "latency_ms": 0.047
     },
     {
       "id": 3,
-      "ts_utc": "2026-12-19T06:14:57.004Z",
+      "ts_utc": "2026-12-19T07:21:12.211Z",
       "actor": "agent:codex",
       "venue": "okx",
       "symbol": "BTCUSDT",
@@ -253,11 +253,11 @@
       "notional_usd": 800.0,
       "action": "REJECT",
       "reason_code": "STOP_TOO_WIDE",
-      "latency_ms": 0.036
+      "latency_ms": 0.037
     },
     {
       "id": 2,
-      "ts_utc": "2026-12-19T06:13:57.004Z",
+      "ts_utc": "2026-12-19T07:20:12.211Z",
       "actor": "agent:cursor",
       "venue": "bybit",
       "symbol": "BTCUSDT",
@@ -266,11 +266,11 @@
       "notional_usd": 750.0,
       "action": "ALLOW",
       "reason_code": "ALLOW_WITH_LEVERAGE_STEPDOWN",
-      "latency_ms": 0.06
+      "latency_ms": 0.063
     },
     {
       "id": 1,
-      "ts_utc": "2026-12-19T06:12:57.004Z",
+      "ts_utc": "2026-12-19T07:19:12.211Z",
       "actor": "agent:claude",
       "venue": "binance",
       "symbol": "BTCUSDT",
@@ -279,7 +279,7 @@
       "notional_usd": 3500.0,
       "action": "REJECT",
       "reason_code": "CROSS_MARGIN_FORBIDDEN",
-      "latency_ms": 0.153
+      "latency_ms": 0.12
     }
   ],
   "redteam_report": {

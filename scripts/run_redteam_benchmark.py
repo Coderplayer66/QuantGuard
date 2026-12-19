@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run QuantGuard's 12-scenario Adversarial Red-Team Benchmark & latency profiler.
+"""Run QuantGuard's 23-scenario Adversarial Red-Team Benchmark & latency profiler.
 
 Writes machine-verifiable evidence to docs/evidence/redteam_audit_report.json.
 """
