@@ -644,8 +644,19 @@ function renderStatus(data) {
     rt.verdict ? `Verdict: ${rt.verdict}` : "Adversarial defense suite";
 
   if (rt.latency_ms) {
-    document.getElementById("kpi-latency").textContent =
-      `${Number(rt.latency_ms.p50).toFixed(2)} / ${Number(rt.latency_ms.p99).toFixed(2)} ms`;
+    if (rt.latency_ms.pure_eval && rt.latency_ms.end_to_end_persisted) {
+      const pe = rt.latency_ms.pure_eval;
+      const ee = rt.latency_ms.end_to_end_persisted;
+      document.getElementById("kpi-latency").textContent =
+        `${Number(pe.p50).toFixed(3)} / ${Number(ee.p50).toFixed(3)} ms`;
+      const latSub = document.getElementById("kpi-latency-sub");
+      if (latSub) {
+        latSub.textContent = `Pure p50 (${pe.p99.toFixed(3)} p99) vs Persisted p50 (${ee.p99.toFixed(3)} p99)`;
+      }
+    } else if (rt.latency_ms.p50 !== undefined) {
+      document.getElementById("kpi-latency").textContent =
+        `${Number(rt.latency_ms.p50).toFixed(2)} / ${Number(rt.latency_ms.p99).toFixed(2)} ms`;
+    }
   }
 
   const p = STATE.policy;
@@ -662,7 +673,7 @@ function renderStatus(data) {
     ["HITL Threshold", `$${Number(p.hitl_approval_threshold_usd).toLocaleString()} (TOTP)`],
     ["Daily Loss Breaker", `-${p.max_daily_loss_pct}%`],
     ["Liq / Stop Buffer", `>= ${p.min_liq_stop_buffer_ratio}x (Auto-Stepdown)`],
-    ["Velocity Breaker", `${p.velocity_max_orders} orders / ${p.velocity_window_sec}s -> KILL`]
+    ["Velocity Breaker", `${p.velocity_max_orders}/${p.velocity_window_sec}s actor · ${p.velocity_global_max_orders || 20} global`]
   ];
   document.getElementById("policy-grid").innerHTML = pEntries.map(([k, v]) =>
     `<div class="policy-kv"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`

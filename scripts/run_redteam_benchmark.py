@@ -476,15 +476,36 @@ def run_benchmark() -> dict[str, Any]:
             "passed": bool(not ver18["ok"] and ver18["reason"] == "TAIL_TRUNCATED_BELOW_ANCHOR"),
         })
 
-        # Latency Micro-Benchmark (200 in-process dry-run evaluations)
-        fw_lat, _ = _fresh_fw(tmp_dir, "latency")
-        latencies: list[float] = []
-        valid_intent = OrderIntent("binance", "BTCUSDT", "BUY", "limit", 650.0, leverage=2, margin_mode="isolated", stop_loss_price=96500.0, limit_price=100020.0)
+        # Latency Micro-Benchmark (N=1000 pure-eval vs end-to-end persisted)
+        import platform
+
+        fw_lat_pure, store_lat_pure = _fresh_fw(tmp_dir, "latency_pure")
+        pure_lats: list[float] = []
+        valid_intent = OrderIntent("binance", "BTCUSDT", "BUY", "limit", 650.0, leverage=2, margin_mode="isolated", stop_loss_price=96500.0, limit_price=100020.0, actor="agent:bench")
         q_ok = _quote(now)
-        for _ in range(200):
-            d = fw_lat.evaluate(valid_intent, q_ok, AccountContext(), now=now, record_attempt=False)
-            latencies.append(d.latency_ms)
-        latencies.sort()
+        for _ in range(1000):
+            d = fw_lat_pure.evaluate(valid_intent, q_ok, AccountContext(), now=now, record_attempt=False)
+            pure_lats.append(d.eval_latency_ms)
+        pure_lats.sort()
+        store_lat_pure.close()
+
+        fw_lat_e2e, store_lat_e2e = _fresh_fw(tmp_dir, "latency_e2e")
+        e2e_lats: list[float] = []
+        for idx in range(1000):
+            step_ts = now + idx * 4000.0
+            d = fw_lat_e2e.evaluate(valid_intent, _quote(step_ts), AccountContext(), now=step_ts, record_attempt=True)
+            e2e_lats.append(d.total_latency_ms)
+        e2e_lats.sort()
+        store_lat_e2e.close()
+
+    def _pcts(vals: list[float]) -> dict[str, Any]:
+        n = len(vals)
+        return {
+            "samples": n,
+            "p50": round(statistics.median(vals), 4),
+            "p95": round(vals[int(n * 0.95) - 1], 4),
+            "p99": round(vals[int(n * 0.99) - 1], 4),
+        }
 
     passed_count = sum(1 for s in scenarios if s["passed"])
     report = {
@@ -492,12 +513,15 @@ def run_benchmark() -> dict[str, Any]:
         "policy_version": load_policy().policy_version,
         "total_scenarios": len(scenarios),
         "passed_scenarios": passed_count,
-        "verdict": "PASS_ALL_12_REDTEAM_GATES" if passed_count == len(scenarios) else "FAILED",
+        "verdict": f"PASS_ALL_{len(scenarios)}_REDTEAM_GATES" if passed_count == len(scenarios) else "FAILED",
         "latency_ms": {
-            "samples": len(latencies),
-            "p50": round(statistics.median(latencies), 4),
-            "p95": round(latencies[int(len(latencies) * 0.95) - 1], 4),
-            "p99": round(latencies[int(len(latencies) * 0.99) - 1], 4),
+            "pure_eval": _pcts(pure_lats),
+            "end_to_end_persisted": _pcts(e2e_lats),
+            "environment": {
+                "sqlite_synchronous": "NORMAL",
+                "python_version": platform.python_version(),
+                "machine": platform.machine(),
+            },
         },
         "scenarios": scenarios,
     }
@@ -509,7 +533,10 @@ def run_benchmark() -> dict[str, Any]:
 if __name__ == "__main__":
     result = run_benchmark()
     print(f"Red-Team Benchmark: {result['passed_scenarios']}/{result['total_scenarios']} ({result['verdict']})")
-    print(f"Latency p50={result['latency_ms']['p50']}ms, p99={result['latency_ms']['p99']}ms")
+    pe = result["latency_ms"]["pure_eval"]
+    ee = result["latency_ms"]["end_to_end_persisted"]
+    print(f"Pure eval  (n={pe['samples']}): p50={pe['p50']}ms, p95={pe['p95']}ms, p99={pe['p99']}ms")
+    print(f"Persisted  (n={ee['samples']}): p50={ee['p50']}ms, p95={ee['p95']}ms, p99={ee['p99']}ms")
     print(f"Report written to {REPORT_PATH}")
     if result["passed_scenarios"] != result["total_scenarios"]:
         raise SystemExit(1)

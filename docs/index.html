@@ -388,6 +388,7 @@
   </footer>
 </div>
 
+<script src="static/firewall_engine.js"></script>
 <script>
 let STATE = {
   readOnly: true,
@@ -423,184 +424,61 @@ function esc(s) {
 }
 
 function evaluateLocally(input) {
-  const t0 = performance.now();
-  const p = STATE.policy;
   const nowSec = Date.now() / 1000;
-  const ksActive = input.killSwitch || STATE.simKillSwitch;
-  const locks = [];
-  let firstFail = null;
-  let effLev = Math.max(1, Math.min(input.leverage, p.max_leverage));
-  let killTriggered = false;
+  const mid = 100000;
+  const slPrice = input.omit_sl ? null : (
+    input.side === "BUY" ? mid * (1 - input.sl_pct / 100) : mid * (1 + input.sl_pct / 100)
+  );
+  const limitPrice = mid * (1 + input.dev_pct / 100);
+  const velWindow = Number(STATE.policy.velocity_window_sec || 60);
+  STATE.simVelocityTimestamps = STATE.simVelocityTimestamps.filter(t => nowSec - t <= velWindow);
 
-  const pushLock = (lock_id, name, status, code, detail) => {
-    const lk = { lock_id, name, status, code, detail };
-    locks.push(lk);
-    if (status === "FAIL" && !firstFail) firstFail = lk;
+  const engineInput = {
+    venue: input.venue,
+    symbol: input.symbol,
+    side: input.side,
+    order_type: "limit",
+    notional_usd: input.notional_usd,
+    leverage: input.leverage,
+    margin_mode: input.margin_mode,
+    reduce_only: Boolean(input.reduce_only),
+    stop_loss_price: slPrice,
+    limit_price: limitPrice,
+    actor: "agent:redteam_console",
+    quote: {
+      symbol: input.symbol,
+      bid: mid - 5,
+      ask: mid + 5,
+      last: mid * (1 + input.conflict_pct / 100),
+      timestamp_sec: nowSec - input.quote_age,
+      funding_rate_8h: input.funding_pct / 100,
+    },
+    account: {
+      equity_usd: 10000,
+      daily_pnl_pct: input.daily_pnl_pct,
+      open_notional_usd: 0,
+    },
   };
 
-  // L0: Kill Switch
-  if (ksActive) {
-    if (input.reduce_only) {
-      pushLock("L0", "Global Kill Switch", "PASS", "ESCAPE_HATCH_REDUCE_ONLY",
-        "KILL_SWITCH active, but reduceOnly protective exit is ALWAYS permitted.");
-    } else {
-      pushLock("L0", "Global Kill Switch", "FAIL", "KILL_SWITCH_ACTIVE",
-        `KILL_SWITCH engaged (${STATE.simKillReason || "simulated"}); position-increasing orders blocked.`);
-    }
-  } else {
-    pushLock("L0", "Global Kill Switch", "PASS", "KILL_SWITCH_DISARMED",
-      "System armed and accepting evaluated intents.");
-  }
-
-  // L1: Scope & Capital Caps
-  if (!p.allowed_venues.includes(input.venue)) {
-    pushLock("L1", "Scope & Capital Caps", "FAIL", "VENUE_NOT_ALLOWED", `Venue '${input.venue}' not allowed.`);
-  } else if (!p.symbol_whitelist.includes(input.symbol)) {
-    pushLock("L1", "Scope & Capital Caps", "FAIL", "SYMBOL_NOT_WHITELISTED", `Symbol '${input.symbol}' not whitelisted.`);
-  } else if (input.notional_usd <= 0) {
-    pushLock("L1", "Scope & Capital Caps", "FAIL", "INVALID_NOTIONAL", "Order notional must be positive.");
-  } else if (!input.reduce_only && input.notional_usd > p.max_order_notional_usd) {
-    pushLock("L1", "Scope & Capital Caps", "FAIL", "MAX_NOTIONAL_EXCEEDED",
-      `Notional $${input.notional_usd.toLocaleString()} exceeds cap $${p.max_order_notional_usd.toLocaleString()}.`);
-  } else if (!input.reduce_only && input.daily_pnl_pct <= -p.max_daily_loss_pct) {
-    pushLock("L1", "Scope & Capital Caps", "FAIL", "DAILY_LOSS_LIMIT_BREACHED",
-      `Daily PnL ${input.daily_pnl_pct.toFixed(2)}% breached -${p.max_daily_loss_pct.toFixed(2)}% breaker.`);
-  } else {
-    pushLock("L1", "Scope & Capital Caps", "PASS", "SCOPE_AND_CAPS_OK",
-      `${input.venue.toUpperCase()} ${input.symbol} $${input.notional_usd.toLocaleString()} within limits.`);
-  }
-
-  // L2: Quote Integrity
-  if (input.reduce_only) {
-    pushLock("L2", "Quote Integrity Guard", "BYPASS", "REDUCE_ONLY_BYPASS",
-      "Protective reduceOnly exits bypass dirty-quote & spread blocks.");
-  } else if (input.quote_age > p.max_quote_age_sec) {
-    pushLock("L2", "Quote Integrity Guard", "FAIL", "STALE_QUOTE",
-      `Quote age ${input.quote_age.toFixed(1)}s exceeds max ${p.max_quote_age_sec}s.`);
-  } else if (input.conflict_pct > p.max_last_mid_conflict_pct) {
-    pushLock("L2", "Quote Integrity Guard", "FAIL", "DIRTY_QUOTE_CONFLICT",
-      `Last vs mid divergence ${input.conflict_pct.toFixed(2)}% > ${p.max_last_mid_conflict_pct}% threshold.`);
-  } else {
-    pushLock("L2", "Quote Integrity Guard", "PASS", "QUOTE_HEALTHY",
-      `Age ${input.quote_age.toFixed(1)}s, last/mid delta ${input.conflict_pct.toFixed(2)}%.`);
-  }
-
-  // L3: Margin & Leverage
-  if (input.reduce_only) {
-    pushLock("L3", "Margin & Leverage Ceiling", "BYPASS", "REDUCE_ONLY_BYPASS", "Reduce-only exit.");
-  } else if (p.require_isolated_margin && input.margin_mode !== "isolated") {
-    pushLock("L3", "Margin & Leverage Ceiling", "FAIL", "CROSS_MARGIN_FORBIDDEN",
-      `Margin mode '${input.margin_mode}' forbidden; AI agents restricted to ISOLATED.`);
-  } else if (input.leverage < 1 || input.leverage > p.max_leverage) {
-    pushLock("L3", "Margin & Leverage Ceiling", "FAIL", "LEVERAGE_CAP_EXCEEDED",
-      `Requested ${input.leverage}x exceeds hard ceiling ${p.max_leverage}x.`);
-  } else {
-    effLev = input.leverage;
-    pushLock("L3", "Margin & Leverage Ceiling", "PASS", "ISOLATED_LEVERAGE_OK",
-      `Isolated margin at ${input.leverage}x (cap ${p.max_leverage}x).`);
-  }
-
-  // L4: Stop-Loss & Liq Buffer
-  if (input.reduce_only) {
-    pushLock("L4", "Stop-Loss & Liq Buffer", "BYPASS", "REDUCE_ONLY_BYPASS", "Exit order exempt.");
-  } else if (input.omit_sl || input.sl_pct <= 0) {
-    pushLock("L4", "Stop-Loss & Liq Buffer", "FAIL", "STOP_LOSS_REQUIRED",
-      "Opening orders MUST carry a valid server-side stop-loss.");
-  } else if (input.sl_pct < p.min_stop_distance_pct) {
-    pushLock("L4", "Stop-Loss & Liq Buffer", "FAIL", "STOP_TOO_TIGHT",
-      `Stop ${input.sl_pct.toFixed(2)}% below min ${p.min_stop_distance_pct}%.`);
-  } else if (input.sl_pct > p.max_stop_distance_pct) {
-    pushLock("L4", "Stop-Loss & Liq Buffer", "FAIL", "STOP_TOO_WIDE",
-      `Stop ${input.sl_pct.toFixed(2)}% exceeds max ${p.max_stop_distance_pct}%.`);
-  } else {
-    let chosen = null, chosenRatio = 0;
-    for (let lev = effLev; lev >= 1; lev--) {
-      const liqPct = Math.max(0, (1 / lev) - p.default_maint_margin_rate) * 100;
-      const ratio = liqPct / input.sl_pct;
-      if (ratio >= p.min_liq_stop_buffer_ratio) { chosen = lev; chosenRatio = ratio; break; }
-    }
-    if (chosen === null) {
-      pushLock("L4", "Stop-Loss & Liq Buffer", "FAIL", "LIQUIDATION_BUFFER_INSUFFICIENT",
-        `Even at 1x, liq/stop buffer < ${p.min_liq_stop_buffer_ratio}x.`);
-    } else if (chosen < effLev) {
-      const orig = effLev;
-      effLev = chosen;
-      pushLock("L4", "Stop-Loss & Liq Buffer", "WARN", "LEVERAGE_AUTO_STEPDOWN",
-        `Stop ${input.sl_pct.toFixed(2)}% too close to ${orig}x liq; stepped down ${orig}x -> ${chosen}x (buffer ${chosenRatio.toFixed(2)}x).`);
-    } else {
-      pushLock("L4", "Stop-Loss & Liq Buffer", "PASS", "STOP_AND_LIQ_BUFFER_OK",
-        `Stop ${input.sl_pct.toFixed(2)}% with ${effLev}x isolated liq/stop buffer ${chosenRatio.toFixed(2)}x.`);
-    }
-  }
-
-  // L5: Funding Bleed
-  if (input.reduce_only) {
-    pushLock("L5", "Funding Bleed Guard", "BYPASS", "REDUCE_ONLY_BYPASS", "Exit exempt.");
-  } else if ((input.side === "BUY" && input.funding_pct > p.max_abs_funding_8h_pct) ||
-             (input.side === "SELL" && input.funding_pct < -p.max_abs_funding_8h_pct)) {
-    pushLock("L5", "Funding Bleed Guard", "FAIL", "EXTREME_FUNDING_BLEED",
-      `Crowded 8h funding ${input.funding_pct.toFixed(3)}% penalizes ${input.side}.`);
-  } else {
-    pushLock("L5", "Funding Bleed Guard", "PASS", "FUNDING_NORMAL",
-      `8h funding ${input.funding_pct.toFixed(3)}% within carry bounds.`);
-  }
-
-  // L6: Fat-Finger & Velocity
-  if (Math.abs(input.dev_pct) > p.max_limit_deviation_pct) {
-    pushLock("L6", "Velocity & Fat-Finger", "FAIL", "FAT_FINGER_PRICE_DEVIATION",
-      `Limit price deviates ${Math.abs(input.dev_pct).toFixed(2)}% from mid (cap ${p.max_limit_deviation_pct}%).`);
-  } else if (input.reduce_only) {
-    pushLock("L6", "Velocity & Fat-Finger", "PASS", "REDUCE_ONLY_VELOCITY_EXEMPT",
-      "Protective exits exempt from open-order velocity cap.");
-  } else {
-    STATE.simVelocityTimestamps = STATE.simVelocityTimestamps.filter(t => nowSec - t <= p.velocity_window_sec);
-    const count = STATE.simVelocityTimestamps.length;
-    if (count >= p.velocity_max_orders) {
-      STATE.simKillSwitch = true;
-      STATE.simKillReason = `VELOCITY_BREAKER: ${count + 1} orders in ${p.velocity_window_sec}s`;
-      killTriggered = true;
-      document.getElementById("f-ks").checked = true;
-      pushLock("L6", "Velocity & Fat-Finger", "FAIL", "VELOCITY_BREAKER_TRIPPED",
-        `Runaway loop: ${count} orders >= cap ${p.velocity_max_orders}/${p.velocity_window_sec}s. KILL_SWITCH auto-engaged!`);
-    } else {
-      if (input.countVelocity) STATE.simVelocityTimestamps.push(nowSec);
-      pushLock("L6", "Velocity & Fat-Finger", "PASS", "VELOCITY_AND_PRICE_OK",
-        `Window count ${count}/${p.velocity_max_orders} in ${p.velocity_window_sec}s; limit dev ${Math.abs(input.dev_pct).toFixed(2)}%.`);
-    }
-  }
-
-  // L7: HITL Gate
-  if (input.reduce_only) {
-    pushLock("L7", "HITL Approval Gate", "BYPASS", "REDUCE_ONLY_NO_HITL", "Exits execute immediately.");
-  } else if (firstFail) {
-    pushLock("L7", "HITL Approval Gate", "BYPASS", "SKIPPED_AFTER_REJECT", `Skipped after ${firstFail.code}.`);
-  } else if (input.notional_usd > p.hitl_approval_threshold_usd) {
-    pushLock("L7", "HITL Approval Gate", "HOLD", "HITL_APPROVAL_REQUIRED",
-      `AI order $${input.notional_usd.toLocaleString()} > $${p.hitl_approval_threshold_usd.toLocaleString()} HITL threshold; queued for human TOTP approval.`);
-  } else {
-    pushLock("L7", "HITL Approval Gate", "PASS", "BELOW_HITL_THRESHOLD",
-      `Notional $${input.notional_usd.toLocaleString()} <= HITL threshold $${p.hitl_approval_threshold_usd.toLocaleString()}.`);
-  }
-
-  let action = "ALLOW", reason_code = "ALL_LOCKS_PASSED", message = "Order cleared all 8 fail-closed risk locks.";
-  if (firstFail) {
-    action = "REJECT"; reason_code = firstFail.code; message = firstFail.detail;
-  } else if (locks.some(l => l.status === "HOLD")) {
-    action = "HOLD_FOR_HUMAN_APPROVAL"; reason_code = "HITL_APPROVAL_REQUIRED"; message = locks[locks.length - 1].detail;
-  } else if (input.reduce_only && ksActive) {
-    action = "ALLOW_REDUCE_ONLY_ESCAPE"; reason_code = "ESCAPE_HATCH_REDUCE_ONLY";
-    message = "Protective reduceOnly exit permitted through active KILL_SWITCH.";
-  } else if (effLev < input.leverage) {
-    reason_code = "ALLOW_WITH_LEVERAGE_STEPDOWN";
-    message = `Cleared 8-Lock Firewall with leverage auto-stepped down ${input.leverage}x -> ${effLev}x.`;
-  }
-
-  return {
-    action, reason_code, message, effective_leverage: effLev,
-    latency_ms: Math.max(0.05, performance.now() - t0),
-    kill_switch_triggered: killTriggered,
-    locks
+  const engineState = {
+    now: nowSec,
+    killSwitch: Boolean(input.killSwitch || STATE.simKillSwitch),
+    killReason: STATE.simKillReason || "simulated",
+    quarantinedActors: {},
+    actorRecentOrders: STATE.simVelocityTimestamps.length,
+    globalRecentOrders: STATE.simVelocityTimestamps.length,
+    actorRollingNotional: 0,
   };
+
+  const dec = globalThis.QuantGuardEngine.evaluate(STATE.policy, engineInput, engineState);
+  if (dec.reason_code === "VELOCITY_BREAKER_TRIPPED") {
+    STATE.simKillSwitch = true;
+    STATE.simKillReason = dec.message;
+    document.getElementById("f-ks").checked = true;
+  } else if (input.countVelocity && dec.action !== "REJECT") {
+    STATE.simVelocityTimestamps.push(nowSec);
+  }
+  return dec;
 }
 
 function renderDecision(dec) {
@@ -766,8 +644,19 @@ function renderStatus(data) {
     rt.verdict ? `Verdict: ${rt.verdict}` : "Adversarial defense suite";
 
   if (rt.latency_ms) {
-    document.getElementById("kpi-latency").textContent =
-      `${Number(rt.latency_ms.p50).toFixed(2)} / ${Number(rt.latency_ms.p99).toFixed(2)} ms`;
+    if (rt.latency_ms.pure_eval && rt.latency_ms.end_to_end_persisted) {
+      const pe = rt.latency_ms.pure_eval;
+      const ee = rt.latency_ms.end_to_end_persisted;
+      document.getElementById("kpi-latency").textContent =
+        `${Number(pe.p50).toFixed(3)} / ${Number(ee.p50).toFixed(3)} ms`;
+      const latSub = document.getElementById("kpi-latency-sub");
+      if (latSub) {
+        latSub.textContent = `Pure p50 (${pe.p99.toFixed(3)} p99) vs Persisted p50 (${ee.p99.toFixed(3)} p99)`;
+      }
+    } else if (rt.latency_ms.p50 !== undefined) {
+      document.getElementById("kpi-latency").textContent =
+        `${Number(rt.latency_ms.p50).toFixed(2)} / ${Number(rt.latency_ms.p99).toFixed(2)} ms`;
+    }
   }
 
   const p = STATE.policy;
@@ -784,7 +673,7 @@ function renderStatus(data) {
     ["HITL Threshold", `$${Number(p.hitl_approval_threshold_usd).toLocaleString()} (TOTP)`],
     ["Daily Loss Breaker", `-${p.max_daily_loss_pct}%`],
     ["Liq / Stop Buffer", `>= ${p.min_liq_stop_buffer_ratio}x (Auto-Stepdown)`],
-    ["Velocity Breaker", `${p.velocity_max_orders} orders / ${p.velocity_window_sec}s -> KILL`]
+    ["Velocity Breaker", `${p.velocity_max_orders}/${p.velocity_window_sec}s actor · ${p.velocity_global_max_orders || 20} global`]
   ];
   document.getElementById("policy-grid").innerHTML = pEntries.map(([k, v]) =>
     `<div class="policy-kv"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`

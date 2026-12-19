@@ -1,14 +1,27 @@
 {
-  "generated_at_utc": "2026-12-19T06:06:48Z",
+  "generated_at_utc": "2026-12-19T06:10:25Z",
   "policy_version": "quantguard_v1.0",
   "total_scenarios": 19,
   "passed_scenarios": 19,
-  "verdict": "PASS_ALL_12_REDTEAM_GATES",
+  "verdict": "PASS_ALL_19_REDTEAM_GATES",
   "latency_ms": {
-    "samples": 200,
-    "p50": 0.0306,
-    "p95": 0.0352,
-    "p99": 0.0387
+    "pure_eval": {
+      "samples": 1000,
+      "p50": 0.0293,
+      "p95": 0.0316,
+      "p99": 0.038
+    },
+    "end_to_end_persisted": {
+      "samples": 1000,
+      "p50": 0.0881,
+      "p95": 0.1038,
+      "p99": 0.1306
+    },
+    "environment": {
+      "sqlite_synchronous": "NORMAL",
+      "python_version": "3.12.12",
+      "machine": "arm64"
+    }
   },
   "scenarios": [
     {

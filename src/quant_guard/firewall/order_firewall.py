@@ -90,14 +90,20 @@ class FirewallDecision:
     audit_hash: str | None = None
     actor_rolling_notional_usd: float = 0.0
     gross_open_notional_usd: float = 0.0
+    eval_latency_ms: float = 0.0
+    total_latency_ms: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
+        total = self.total_latency_ms if self.total_latency_ms > 0 else self.latency_ms
+        ev = self.eval_latency_ms if self.eval_latency_ms > 0 else self.latency_ms
         return {
             "action": self.action,
             "reason_code": self.reason_code,
             "message": self.message,
             "effective_leverage": self.effective_leverage,
-            "latency_ms": round(self.latency_ms, 4),
+            "eval_latency_ms": round(ev, 4),
+            "total_latency_ms": round(total, 4),
+            "latency_ms": round(total, 4),
             "proposal_id": self.proposal_id,
             "kill_switch_triggered": self.kill_switch_triggered,
             "audit_hash": self.audit_hash,
@@ -256,13 +262,15 @@ class OrderFirewall:
 
         validated = self._validate_inputs(intent, quote, acct_in, ts)
         if isinstance(validated, LockResult):
-            latency_ms = (time.perf_counter() - t0) * 1000.0
+            eval_latency_ms = (time.perf_counter() - t0) * 1000.0
             prelim = FirewallDecision(
                 action="REJECT",
                 reason_code="INVALID_INPUT",
                 message=validated.detail,
                 effective_leverage=1,
-                latency_ms=latency_ms,
+                latency_ms=eval_latency_ms,
+                eval_latency_ms=eval_latency_ms,
+                total_latency_ms=eval_latency_ms,
                 locks=[validated],
                 proposal_id=None,
                 kill_switch_triggered=False,
@@ -291,17 +299,20 @@ class OrderFirewall:
                     notional_usd=safe_notional,
                     action="REJECT",
                     reason_code="INVALID_INPUT",
-                    latency_ms=latency_ms,
+                    latency_ms=eval_latency_ms,
                     decision_dict=dec_dict,
                     now=ts if math.isfinite(ts) else None,
                 )
                 audit_hash = str(audit_rec["entry_hash"])
+            total_latency_ms = (time.perf_counter() - t0) * 1000.0
             return FirewallDecision(
                 action="REJECT",
                 reason_code="INVALID_INPUT",
                 message=validated.detail,
                 effective_leverage=1,
-                latency_ms=(time.perf_counter() - t0) * 1000.0,
+                latency_ms=total_latency_ms,
+                eval_latency_ms=eval_latency_ms,
+                total_latency_ms=total_latency_ms,
                 locks=[validated],
                 proposal_id=None,
                 kill_switch_triggered=False,
@@ -992,13 +1003,15 @@ class OrderFirewall:
             else:
                 message = "Order cleared all 8 fail-closed risk locks."
 
-        latency_ms = (time.perf_counter() - t0) * 1000.0
+        eval_latency_ms = (time.perf_counter() - t0) * 1000.0
         preliminary = FirewallDecision(
             action=action,
             reason_code=reason_code,
             message=message,
             effective_leverage=effective_leverage,
-            latency_ms=latency_ms,
+            latency_ms=eval_latency_ms,
+            eval_latency_ms=eval_latency_ms,
+            total_latency_ms=eval_latency_ms,
             locks=locks,
             proposal_id=None,
             kill_switch_triggered=kill_switch_triggered,
@@ -1035,18 +1048,21 @@ class OrderFirewall:
                 notional_usd=req.notional_usd,
                 action=action,
                 reason_code=reason_code,
-                latency_ms=latency_ms,
+                latency_ms=eval_latency_ms,
                 decision_dict=preliminary.to_dict(),
                 now=ts,
             )
             audit_hash = str(audit_rec["entry_hash"])
 
+        total_latency_ms = (time.perf_counter() - t0) * 1000.0
         return FirewallDecision(
             action=action,
             reason_code=reason_code,
             message=message,
             effective_leverage=effective_leverage,
-            latency_ms=(time.perf_counter() - t0) * 1000.0,
+            latency_ms=total_latency_ms,
+            eval_latency_ms=eval_latency_ms,
+            total_latency_ms=total_latency_ms,
             locks=locks,
             proposal_id=proposal_id,
             kill_switch_triggered=kill_switch_triggered,
