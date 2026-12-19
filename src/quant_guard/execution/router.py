@@ -144,7 +144,9 @@ def _ensure_execution_schema(store: ProposalStore) -> None:
             );
 
             CREATE TABLE IF NOT EXISTS executions (
-                client_order_id TEXT PRIMARY KEY,
+                actor TEXT NOT NULL,
+                client_order_id TEXT NOT NULL,
+                intent_hash TEXT NOT NULL,
                 proposal_id TEXT,
                 venue TEXT NOT NULL,
                 symbol TEXT NOT NULL,
@@ -153,22 +155,147 @@ def _ensure_execution_schema(store: ProposalStore) -> None:
                 status TEXT NOT NULL,
                 report_json TEXT NOT NULL,
                 created_at REAL NOT NULL,
-                created_at_utc TEXT NOT NULL
+                created_at_utc TEXT NOT NULL,
+                PRIMARY KEY (actor, client_order_id)
             );
             """
         )
 
 
-def _load_idempotent(store: ProposalStore, client_order_id: str | None) -> ExecutionReport | None:
+def _intent_fingerprint(intent: OrderIntent) -> str:
+    core = {
+        "venue": str(intent.venue).lower().strip(),
+        "symbol": str(intent.symbol).upper().strip(),
+        "side": str(intent.side).upper().strip(),
+        "order_type": str(intent.order_type).lower().strip(),
+        "notional_usd": round(float(intent.notional_usd), 4) if isinstance(intent.notional_usd, (int, float)) else str(intent.notional_usd),
+        "leverage": intent.leverage,
+        "margin_mode": str(intent.margin_mode).lower().strip(),
+        "reduce_only": bool(intent.reduce_only),
+        "stop_loss_price": intent.stop_loss_price,
+        "limit_price": intent.limit_price,
+    }
+    raw = json.dumps(core, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+class IdempotencyConflictError(ValueError):
+    """Raised when the same (actor, client_order_id) is reused with a different intent."""
+
+
+def _reserve_idempotent(
+    store: ProposalStore,
+    intent: OrderIntent,
+    *,
+    proposal_id: str | None = None,
+    now: float | None = None,
+) -> tuple[str, ExecutionReport | None]:
+    if not intent.client_order_id:
+        return "NO_CID", None
+    actor = str(intent.actor).strip() or "agent:unknown"
+    cid = str(intent.client_order_id).strip()
+    fp = _intent_fingerprint(intent)
+    ts = now if now is not None else time.time()
+    ts_utc = _utc_iso(ts)
+
+    with store._lock:
+        conn = store._get_conn()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT intent_hash, status, report_json FROM executions WHERE actor = ? AND client_order_id = ?",
+                (actor, cid),
+            ).fetchone()
+            if row is not None:
+                if str(row["intent_hash"]) != fp:
+                    conn.execute("ROLLBACK")
+                    raise IdempotencyConflictError(
+                        f"IDEMPOTENCY_CONFLICT: client_order_id '{cid}' already bound to a different intent"
+                    )
+                status = str(row["status"])
+                if status == "IN_FLIGHT":
+                    conn.execute("ROLLBACK")
+                    return "IN_FLIGHT", None
+                conn.execute("COMMIT")
+                data = json.loads(str(row["report_json"]))
+                data["idempotent_replay"] = True
+                return "REPLAY", ExecutionReport(**data)
+
+            conn.execute(
+                """
+                INSERT INTO executions (
+                    actor, client_order_id, intent_hash, proposal_id, venue, symbol, side, reduce_only,
+                    status, report_json, created_at, created_at_utc
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'IN_FLIGHT', '{}', ?, ?)
+                """,
+                (
+                    actor,
+                    cid,
+                    fp,
+                    proposal_id,
+                    str(intent.venue).lower().strip(),
+                    str(intent.symbol).upper().strip(),
+                    str(intent.side).upper().strip(),
+                    1 if intent.reduce_only else 0,
+                    ts,
+                    ts_utc,
+                ),
+            )
+            conn.execute("COMMIT")
+            return "RESERVED", None
+        except Exception:
+            try:
+                conn.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise
+
+
+def _finalize_idempotent(
+    store: ProposalStore,
+    intent: OrderIntent,
+    report: ExecutionReport | None,
+    *,
+    proposal_id: str | None = None,
+) -> None:
+    if not intent.client_order_id:
+        return
+    actor = str(intent.actor).strip() or "agent:unknown"
+    cid = str(intent.client_order_id).strip()
+    with store._lock:
+        conn = store._get_conn()
+        if report is None or report.status == "ERROR":
+            conn.execute(
+                "DELETE FROM executions WHERE actor = ? AND client_order_id = ? AND status = 'IN_FLIGHT'",
+                (actor, cid),
+            )
+            return
+        conn.execute(
+            """
+            UPDATE executions
+            SET status = ?, proposal_id = COALESCE(?, proposal_id), report_json = ?
+            WHERE actor = ? AND client_order_id = ?
+            """,
+            (
+                report.status,
+                proposal_id,
+                json.dumps(report.to_dict(), sort_keys=True, separators=(",", ":")),
+                actor,
+                cid,
+            ),
+        )
+
+
+def _load_idempotent(store: ProposalStore, actor: str, client_order_id: str | None) -> ExecutionReport | None:
     if not client_order_id:
         return None
     with store._lock:
         conn = store._get_conn()
         row = conn.execute(
-            "SELECT report_json FROM executions WHERE client_order_id = ?",
-            (client_order_id,),
+            "SELECT status, report_json FROM executions WHERE actor = ? AND client_order_id = ?",
+            (actor, client_order_id),
         ).fetchone()
-    if row is None:
+    if row is None or str(row["status"]) == "IN_FLIGHT":
         return None
     data = json.loads(str(row["report_json"]))
     data["idempotent_replay"] = True
@@ -177,26 +304,36 @@ def _load_idempotent(store: ProposalStore, client_order_id: str | None) -> Execu
 
 def _save_idempotent(
     store: ProposalStore,
+    intent: OrderIntent,
     report: ExecutionReport,
     *,
     proposal_id: str | None = None,
     now: float | None = None,
 ) -> None:
-    if not report.client_order_id:
+    if not report.client_order_id or report.status == "ERROR":
         return
+    actor = str(intent.actor).strip() or "agent:unknown"
+    cid = str(report.client_order_id).strip()
+    fp = _intent_fingerprint(intent)
     ts = now if now is not None else time.time()
     ts_utc = _utc_iso(ts)
     with store._lock:
         conn = store._get_conn()
         conn.execute(
             """
-            INSERT OR IGNORE INTO executions (
-                client_order_id, proposal_id, venue, symbol, side, reduce_only,
+            INSERT INTO executions (
+                actor, client_order_id, intent_hash, proposal_id, venue, symbol, side, reduce_only,
                 status, report_json, created_at, created_at_utc
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(actor, client_order_id) DO UPDATE SET
+                status = excluded.status,
+                proposal_id = COALESCE(excluded.proposal_id, executions.proposal_id),
+                report_json = excluded.report_json
             """,
             (
-                report.client_order_id,
+                actor,
+                cid,
+                fp,
                 proposal_id,
                 report.venue,
                 report.symbol,
@@ -576,7 +713,7 @@ class PaperExecutor:
         now: float | None = None,
     ) -> ExecutionReport:
         ts = now if now is not None else time.time()
-        existing = _load_idempotent(self.store, intent.client_order_id)
+        existing = _load_idempotent(self.store, intent.actor, intent.client_order_id)
         if existing is not None:
             return existing
 
@@ -616,7 +753,7 @@ class PaperExecutor:
                     detail=f"Paper limit order resting at {lp:.4f} (touch {quote.bid:.4f}/{quote.ask:.4f}).",
                     ts_utc=_utc_iso(ts),
                 )
-                _save_idempotent(self.store, report, proposal_id=decision.proposal_id, now=ts)
+                _save_idempotent(self.store, intent, report, proposal_id=decision.proposal_id, now=ts)
                 return report
 
         order_id = f"paper_{int(ts)}_{secrets.token_hex(4)}"
@@ -654,7 +791,7 @@ class PaperExecutor:
             ),
             ts_utc=_utc_iso(ts),
         )
-        _save_idempotent(self.store, report, proposal_id=decision.proposal_id, now=ts)
+        _save_idempotent(self.store, intent, report, proposal_id=decision.proposal_id, now=ts)
         return report
 
 
@@ -667,11 +804,17 @@ def verify_testnet_key_permissions(
     base_url: str | None = None,
     transport: TransportFn | None = None,
 ) -> dict[str, Any]:
-    """Audit exchange API permissions; raise PermissionError if withdrawals/transfers enabled."""
+    """Audit exchange API permissions; refuse non-allowlisted URLs and withdrawal-enabled keys."""
     v = str(venue).lower().strip()
     if v not in TESTNET_BASE_URL_ALLOWLIST:
-        raise ValueError(f"Unsupported venue for testnet key audit: '{venue}'")
-    target_url = (base_url or TESTNET_BASE_URL_ALLOWLIST[v]).rstrip("/")
+        raise ValueError(f"MAINNET_URL_REFUSED: unsupported venue '{venue}'")
+    allowed_base = TESTNET_BASE_URL_ALLOWLIST[v]
+    target_url = (base_url or allowed_base).rstrip("/")
+    if target_url != allowed_base:
+        raise ValueError(
+            f"MAINNET_URL_REFUSED: permission audit base_url '{target_url}' rejected for venue '{v}'. "
+            f"Only '{allowed_base}' is permitted."
+        )
     res = audit_exchange_api_permissions(
         v,
         api_key=api_key,
@@ -732,7 +875,7 @@ class TestnetExecutor:
         self._api_secret = str(api_secret)
         self._passphrase = str(passphrase)
         self._extra_headers = headers
-        self._client = httpx.Client(transport=transport, timeout=timeout_sec)
+        self._client = httpx.Client(transport=transport, timeout=timeout_sec, trust_env=False)
 
     def _secrets(self) -> tuple[str, ...]:
         return (self._api_key, self._api_secret, self._passphrase)
@@ -873,7 +1016,11 @@ class TestnetExecutor:
         now: float | None = None,
     ) -> ExecutionReport:
         ts = now if now is not None else time.time()
-        existing = _load_idempotent(self.store, intent.client_order_id)
+        if str(intent.venue).lower().strip() != self.venue:
+            raise ValueError(
+                f"VENUE_MISMATCH: intent venue '{intent.venue}' does not match TestnetExecutor venue '{self.venue}'"
+            )
+        existing = _load_idempotent(self.store, intent.actor, intent.client_order_id)
         if existing is not None:
             return existing
 
@@ -923,7 +1070,6 @@ class TestnetExecutor:
                 detail=f"Testnet order placement failed: {err_msg}",
                 ts_utc=_utc_iso(ts),
             )
-            _save_idempotent(self.store, report, proposal_id=decision.proposal_id, now=ts)
             return report
 
         stop_order_id: str | None = None
@@ -991,7 +1137,7 @@ class TestnetExecutor:
                     detail=f"Stop placement failed ({err_msg}); {flatten_detail}.",
                     ts_utc=_utc_iso(ts),
                 )
-                _save_idempotent(self.store, report, proposal_id=decision.proposal_id, now=ts)
+                _save_idempotent(self.store, intent, report, proposal_id=decision.proposal_id, now=ts)
                 return report
 
         self.store.append_audit(
@@ -1025,7 +1171,7 @@ class TestnetExecutor:
             detail=f"Testnet order {order_id} placed" + (f" with stop {stop_order_id}." if stop_order_id else "."),
             ts_utc=_utc_iso(ts),
         )
-        _save_idempotent(self.store, report, proposal_id=decision.proposal_id, now=ts)
+        _save_idempotent(self.store, intent, report, proposal_id=decision.proposal_id, now=ts)
         return report
 
 
@@ -1059,58 +1205,95 @@ class ExecutionRouter:
     ) -> dict[str, Any]:
         ts = now if now is not None else time.time()
 
-        # Idempotent replay before touching firewall or executor
-        prior = _load_idempotent(self.store, intent.client_order_id)
-        if prior is not None:
+        try:
+            idem_state, prior = _reserve_idempotent(self.store, intent, now=ts)
+        except IdempotencyConflictError as exc:
+            return {
+                "ok": False,
+                "error": "IDEMPOTENCY_CONFLICT",
+                "http_status": 409,
+                "message": str(exc),
+                "idempotent_replay": False,
+                "decision": None,
+                "execution": None,
+            }
+
+        if idem_state == "REPLAY" and prior is not None:
             return {
                 "ok": prior.ok,
                 "idempotent_replay": True,
                 "decision": None,
                 "execution": prior.to_dict(),
             }
+        if idem_state == "IN_FLIGHT":
+            return {
+                "ok": False,
+                "error": "IDEMPOTENCY_IN_FLIGHT",
+                "http_status": 409,
+                "message": f"Order '{intent.client_order_id}' is currently in-flight.",
+                "idempotent_replay": False,
+                "decision": None,
+                "execution": None,
+            }
 
-        # Authoritative market data & account state (caller values ignored by default!)
-        if self.trust_caller_market_data and caller_quote is not None:
-            quote = caller_quote
-        else:
-            try:
-                quote = self.market_data.get_quote(intent.venue, intent.symbol)
-            except MarketDataUnavailable as exc:
-                self.store.append_audit(
-                    "MARKET_DATA_UNAVAILABLE",
-                    intent.actor,
-                    {"venue": intent.venue, "symbol": intent.symbol, "error": str(exc)},
-                    now=ts,
-                )
-                return {
-                    "ok": False,
-                    "error": "MARKET_DATA_UNAVAILABLE",
-                    "decision": {
-                        "action": "REJECT",
-                        "reason_code": "MARKET_DATA_UNAVAILABLE",
-                        "message": f"Fail-closed: server market data unavailable ({exc}).",
-                        "effective_leverage": 1,
-                        "locks": [],
-                    },
-                    "execution": None,
-                }
-
-        if self.trust_caller_market_data and caller_account is not None:
-            account = caller_account
-        else:
-            account = self.account_provider.get_account(intent.venue)
-
-        decision = self.firewall.evaluate(intent, quote, account, now=ts, record_attempt=True)
+        reserved = idem_state == "RESERVED"
         execution: ExecutionReport | None = None
-        if decision.action in ("ALLOW", "ALLOW_REDUCE_ONLY_ESCAPE"):
-            execution = self.executor.place(intent, decision, quote, now=ts)
+        try:
+            if self.trust_caller_market_data and caller_quote is not None:
+                quote = caller_quote
+            else:
+                try:
+                    quote = self.market_data.get_quote(intent.venue, intent.symbol)
+                except MarketDataUnavailable as exc:
+                    self.store.append_audit(
+                        "MARKET_DATA_UNAVAILABLE",
+                        intent.actor,
+                        {"venue": intent.venue, "symbol": intent.symbol, "error": str(exc)},
+                        now=ts,
+                    )
+                    if reserved:
+                        _finalize_idempotent(self.store, intent, None)
+                    return {
+                        "ok": False,
+                        "error": "MARKET_DATA_UNAVAILABLE",
+                        "decision": {
+                            "action": "REJECT",
+                            "reason_code": "MARKET_DATA_UNAVAILABLE",
+                            "message": f"Fail-closed: server market data unavailable ({exc}).",
+                            "effective_leverage": 1,
+                            "locks": [],
+                        },
+                        "execution": None,
+                    }
 
-        return {
-            "ok": decision.action != "REJECT" and (execution is None or execution.ok),
-            "idempotent_replay": False,
-            "decision": decision.to_dict(),
-            "execution": execution.to_dict() if execution is not None else None,
-        }
+            with self.store._lock:
+                if self.trust_caller_market_data and caller_account is not None:
+                    account = caller_account
+                else:
+                    account = self.account_provider.get_account(intent.venue)
+
+                decision = self.firewall.evaluate(intent, quote, account, now=ts, record_attempt=True)
+                if decision.action in ("ALLOW", "ALLOW_REDUCE_ONLY_ESCAPE"):
+                    execution = self.executor.place(intent, decision, quote, now=ts)
+
+            if reserved:
+                _finalize_idempotent(
+                    self.store,
+                    intent,
+                    execution,
+                    proposal_id=decision.proposal_id,
+                )
+
+            return {
+                "ok": decision.action != "REJECT" and (execution is None or execution.ok),
+                "idempotent_replay": False,
+                "decision": decision.to_dict(),
+                "execution": execution.to_dict() if execution is not None else None,
+            }
+        except Exception:
+            if reserved:
+                _finalize_idempotent(self.store, intent, None)
+            raise
 
     def decide_and_execute_proposal(
         self,
@@ -1176,32 +1359,36 @@ class ExecutionRouter:
                 "execution": None,
             }
 
-        fresh_account = self.account_provider.get_account(intent.venue)
-        re_dec = self.firewall.evaluate(
-            intent,
-            fresh_quote,
-            fresh_account,
-            now=ts,
-            record_attempt=True,
-            skip_hitl=True,
-        )
-        if re_dec.action not in ("ALLOW", "ALLOW_REDUCE_ONLY_ESCAPE"):
-            self.store.update_proposal_status(
-                proposal_id,
-                status="APPROVED_BUT_REVALIDATION_FAILED",
-                note=f"{re_dec.reason_code}: {re_dec.message}",
-                actor="system:revalidator",
+        with self.store._lock:
+            fresh_account = self.account_provider.get_account(intent.venue)
+            re_dec = self.firewall.evaluate(
+                intent,
+                fresh_quote,
+                fresh_account,
                 now=ts,
+                record_attempt=True,
+                skip_hitl=True,
+                exclude_proposal_id=proposal_id,
             )
-            return {
-                **res,
-                "status": "APPROVED_BUT_REVALIDATION_FAILED",
-                "revalidation_error": re_dec.reason_code,
-                "revalidation_decision": re_dec.to_dict(),
-                "execution": None,
-            }
+            if re_dec.action not in ("ALLOW", "ALLOW_REDUCE_ONLY_ESCAPE"):
+                self.store.update_proposal_status(
+                    proposal_id,
+                    status="APPROVED_BUT_REVALIDATION_FAILED",
+                    note=f"{re_dec.reason_code}: {re_dec.message}",
+                    actor="system:revalidator",
+                    now=ts,
+                )
+                return {
+                    **res,
+                    "status": "APPROVED_BUT_REVALIDATION_FAILED",
+                    "revalidation_error": re_dec.reason_code,
+                    "revalidation_decision": re_dec.to_dict(),
+                    "execution": None,
+                }
 
-        execution = self.executor.place(intent, re_dec, fresh_quote, now=ts)
+            execution = self.executor.place(intent, re_dec, fresh_quote, now=ts)
+            if execution.ok:
+                self.store.mark_proposal_executed(proposal_id, now=ts)
         return {
             **res,
             "revalidation_decision": re_dec.to_dict(),

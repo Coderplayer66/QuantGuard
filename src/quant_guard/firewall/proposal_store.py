@@ -73,6 +73,13 @@ class ProposalStore:
         self.checkpoint_every = max(1, int(checkpoint_every))
         self.policy_version = str(policy_version)
         self._last_emitted_anchor_seq = 0
+        if self.anchor_path is not None and self.anchor_path.exists():
+            try:
+                existing_anchors = load_anchors(self.anchor_path)
+                if existing_anchors:
+                    self._last_emitted_anchor_seq = max(int(a.get("seq", 0)) for a in existing_anchors)
+            except Exception:
+                self._last_emitted_anchor_seq = 0
 
         self._lock = threading.RLock()
         self._totp_replay_cache: set[tuple[int, str]] = set()
@@ -91,19 +98,33 @@ class ProposalStore:
             raw = hmac_key.encode("utf-8") if isinstance(hmac_key, str) else bytes(hmac_key)
             if not raw:
                 raise ValueError("Explicit hmac_key cannot be empty")
+            if raw.lower().startswith(b"replace_with_"):
+                raise ValueError("Placeholder HMAC key rejected (fail-closed)")
             return raw, "EXPLICIT_ARG"
 
         env_key = os.environ.get("QUANT_GUARD_HMAC_KEY", "").strip()
+        if env_key and hmac_key_file is not None:
+            raise RuntimeError(
+                "HMAC_KEY_SOURCE_CONFLICT: both QUANT_GUARD_HMAC_KEY and --hmac-key-file are set; configure only one."
+            )
+
         if env_key:
-            return env_key.encode("utf-8"), "ENV"
+            raw = env_key.encode("utf-8")
+            if raw.lower().startswith(b"replace_with_") or len(raw) < 32:
+                raise ValueError(
+                    "Fail-closed: QUANT_GUARD_HMAC_KEY must be at least 32 bytes and not a placeholder."
+                )
+            return raw, "ENV"
 
         if hmac_key_file is not None:
             key_path = Path(hmac_key_file)
             if not key_path.exists():
                 raise FileNotFoundError(f"HMAC key file not found: {key_path}")
             raw = key_path.read_bytes().strip()
-            if not raw:
-                raise ValueError(f"HMAC key file is empty: {key_path}")
+            if not raw or raw.lower().startswith(b"replace_with_") or len(raw) < 32:
+                raise ValueError(
+                    f"Fail-closed: HMAC key file ({key_path}) must be at least 32 bytes and not a placeholder."
+                )
             try:
                 if key_path.resolve().parent == db_path.resolve().parent:
                     print(
@@ -265,8 +286,18 @@ class ProposalStore:
                         used_at REAL NOT NULL,
                         PRIMARY KEY (counter, code_sha256)
                     );
+
+                    CREATE TABLE IF NOT EXISTS totp_failures (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        actor TEXT NOT NULL,
+                        ts REAL NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_totp_failures_actor_ts ON totp_failures(actor, ts);
                     """
                 )
+            cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(proposals)").fetchall()}
+            if "executed_at" not in cols:
+                conn.execute("ALTER TABLE proposals ADD COLUMN executed_at REAL")
             # Hydrate recent TOTP replay cache from SQLite (survives restarts)
             rows = conn.execute(
                 "SELECT counter, code_sha256 FROM totp_used ORDER BY used_at DESC LIMIT 512"
@@ -278,28 +309,43 @@ class ProposalStore:
         self,
         conn: sqlite3.Connection,
         *,
+        actor: str = "human:unknown",
         totp_secret: str | None,
         totp_code: str | None,
         now: float,
     ) -> tuple[bool, str, tuple[int, str] | None]:
-        """Verify RFC 6238 TOTP and atomically record it in totp_used inside the active tx.
-
-        Returns (ok, reason, cache_token). Callers MUST only add cache_token to
-        self._totp_replay_cache after COMMIT succeeds.
-        """
+        """Verify RFC 6238 TOTP with persistent rate-limiting and replay protection."""
         if not totp_secret or not str(totp_secret).strip():
             return False, "TOTP_NOT_CONFIGURED", None
+
+        # Rate-limit: max 5 failed attempts per actor in 300s window
+        cutoff = float(now) - 300.0
+        fail_row = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM totp_failures WHERE actor = ? AND ts >= ?",
+            (actor, cutoff),
+        ).fetchone()
+        if fail_row is not None and int(fail_row["cnt"]) >= 5:
+            return False, "TOTP_RATE_LIMITED", None
+
         clean_code = "".join(str(totp_code or "").split())
         if not clean_code:
+            conn.execute("INSERT INTO totp_failures (actor, ts) VALUES (?, ?)", (actor, float(now)))
             return False, "INVALID_TOTP", None
 
-        ok_totp, counter = verify_totp(
-            str(totp_secret).strip(),
-            clean_code,
-            timestamp=now,
-            replay_cache=None,
-        )
+        try:
+            ok_totp, counter = verify_totp(
+                str(totp_secret).strip(),
+                clean_code,
+                timestamp=now,
+                replay_cache=None,
+            )
+        except ValueError:
+            conn.execute("INSERT INTO totp_failures (actor, ts) VALUES (?, ?)", (actor, float(now)))
+            return False, "INVALID_TOTP", None
+
         if not ok_totp or counter is None:
+            conn.execute("INSERT INTO totp_failures (actor, ts) VALUES (?, ?)", (actor, float(now)))
+            conn.execute("DELETE FROM totp_failures WHERE ts < ?", (float(now) - 3600.0,))
             return False, "INVALID_TOTP", None
 
         code_sha256 = hashlib.sha256(clean_code.encode("utf-8")).hexdigest()
@@ -316,7 +362,6 @@ class ProposalStore:
             self._totp_replay_cache.add(token)
             return False, "TOTP_REPLAY", None
 
-        # Best-effort prune of entries older than 1 hour relative to `now`
         conn.execute("DELETE FROM totp_used WHERE used_at < ?", (float(now) - 3600.0,))
         return True, "OK", token
 
@@ -405,6 +450,7 @@ class ProposalStore:
         *,
         anchors: list[dict[str, Any]] | None = None,
         verifier: AnchorVerifier | None = None,
+        require_anchor: bool = False,
     ) -> dict[str, Any]:
         """Verify every link in the SHA-256 + HMAC-SHA256 audit chain and optional Ed25519 anchors."""
         with self._lock:
@@ -477,13 +523,45 @@ class ProposalStore:
         eff_verifier = verifier if verifier is not None else self.anchor_verifier
         eff_anchors = anchors
         if eff_anchors is None and self.anchor_path is not None and self.anchor_path.exists():
-            eff_anchors = load_anchors(self.anchor_path)
+            try:
+                eff_anchors = load_anchors(self.anchor_path)
+            except Exception:
+                return {
+                    "ok": False,
+                    "total_entries": len(rows),
+                    "head_hash": head_hash,
+                    "broken_seq": None,
+                    "last_anchor_seq": 0,
+                    "unanchored_entries": len(rows),
+                    "reason": "ANCHOR_MALFORMED",
+                }
+
+        if require_anchor and not eff_anchors:
+            return {
+                "ok": False,
+                "total_entries": len(rows),
+                "head_hash": head_hash,
+                "broken_seq": None,
+                "last_anchor_seq": 0,
+                "unanchored_entries": len(rows),
+                "reason": "ANCHOR_REQUIRED_BUT_MISSING",
+            }
 
         last_anchor_seq = 0
         if eff_anchors:
+            if eff_verifier is None:
+                return {
+                    "ok": False,
+                    "total_entries": len(rows),
+                    "head_hash": head_hash,
+                    "broken_seq": None,
+                    "last_anchor_seq": 0,
+                    "unanchored_entries": len(rows),
+                    "reason": "ANCHOR_VERIFIER_REQUIRED",
+                }
             prev_anchor_seq = 0
             for anchor in eff_anchors:
-                if eff_verifier is not None and not eff_verifier.verify_checkpoint(anchor):
+                if not eff_verifier.verify_checkpoint(anchor):
                     return {
                         "ok": False,
                         "total_entries": len(rows),
@@ -649,6 +727,7 @@ class ProposalStore:
                 if require_totp:
                     ok_totp, totp_err, cache_token = self._verify_and_consume_totp_in_tx(
                         conn,
+                        actor=actor,
                         totp_secret=totp_secret,
                         totp_code=totp_code,
                         now=ts,
@@ -829,8 +908,9 @@ class ProposalStore:
         window_sec: float,
         *,
         now: float | None = None,
+        exclude_proposal_id: str | None = None,
     ) -> float:
-        """Sum ALLOW (reduce_only=0) notional plus human-APPROVED proposal notional in window."""
+        """Sum ALLOW (reduce_only=0) notional plus unexecuted APPROVED proposal notional in window."""
         ts = now if now is not None else time.time()
         cutoff = ts - float(window_sec)
         with self._lock:
@@ -840,12 +920,29 @@ class ProposalStore:
                 "WHERE actor = ? AND reduce_only = 0 AND action = 'ALLOW' AND ts >= ?",
                 (str(actor), cutoff),
             ).fetchone()
-            r2 = conn.execute(
-                "SELECT COALESCE(SUM(notional_usd), 0.0) AS s FROM proposals "
-                "WHERE actor = ? AND status = 'APPROVED' AND decided_at >= ?",
-                (str(actor), cutoff),
-            ).fetchone()
+            if exclude_proposal_id:
+                r2 = conn.execute(
+                    "SELECT COALESCE(SUM(notional_usd), 0.0) AS s FROM proposals "
+                    "WHERE actor = ? AND status = 'APPROVED' AND executed_at IS NULL "
+                    "AND proposal_id != ? AND decided_at >= ?",
+                    (str(actor), str(exclude_proposal_id), cutoff),
+                ).fetchone()
+            else:
+                r2 = conn.execute(
+                    "SELECT COALESCE(SUM(notional_usd), 0.0) AS s FROM proposals "
+                    "WHERE actor = ? AND status = 'APPROVED' AND executed_at IS NULL AND decided_at >= ?",
+                    (str(actor), cutoff),
+                ).fetchone()
         return float(r1["s"] if r1 else 0.0) + float(r2["s"] if r2 else 0.0)
+
+    def mark_proposal_executed(self, proposal_id: str, *, now: float | None = None) -> None:
+        ts = now if now is not None else time.time()
+        with self._lock:
+            conn = self._get_conn()
+            conn.execute(
+                "UPDATE proposals SET executed_at = ? WHERE proposal_id = ?",
+                (ts, str(proposal_id)),
+            )
 
     def get_actor_quarantine(self, actor: str) -> dict[str, Any]:
         key = f"quarantine:{actor}"
@@ -956,6 +1053,7 @@ class ProposalStore:
                 if require_totp:
                     ok_totp, totp_err, cache_token = self._verify_and_consume_totp_in_tx(
                         conn,
+                        actor=cleared_by,
                         totp_secret=totp_secret,
                         totp_code=totp_code,
                         now=ts,
@@ -1165,6 +1263,7 @@ class ProposalStore:
                 if approve and require_totp:
                     ok_totp, totp_err, cache_token = self._verify_and_consume_totp_in_tx(
                         conn,
+                        actor=approver,
                         totp_secret=totp_secret,
                         totp_code=totp_code,
                         now=ts,

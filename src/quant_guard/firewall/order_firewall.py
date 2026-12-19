@@ -256,6 +256,29 @@ class OrderFirewall:
         now: float | None = None,
         record_attempt: bool = True,
         skip_hitl: bool = False,
+        exclude_proposal_id: str | None = None,
+    ) -> FirewallDecision:
+        with self.store._lock:
+            return self._evaluate_locked(
+                intent,
+                quote,
+                account,
+                now=now,
+                record_attempt=record_attempt,
+                skip_hitl=skip_hitl,
+                exclude_proposal_id=exclude_proposal_id,
+            )
+
+    def _evaluate_locked(
+        self,
+        intent: OrderIntent,
+        quote: MarketQuote,
+        account: AccountContext | None = None,
+        *,
+        now: float | None = None,
+        record_attempt: bool = True,
+        skip_hitl: bool = False,
+        exclude_proposal_id: str | None = None,
     ) -> FirewallDecision:
         t0 = time.perf_counter()
         ts = now if now is not None else time.time()
@@ -322,7 +345,10 @@ class OrderFirewall:
 
         req, quote, acct = validated
         actor_rolling = self.store.actor_rolling_notional(
-            req.actor, self.policy.actor_rolling_window_sec, now=ts
+            req.actor,
+            self.policy.actor_rolling_window_sec,
+            now=ts,
+            exclude_proposal_id=exclude_proposal_id,
         )
         gross_open_notional = acct.open_notional_usd + (0.0 if req.reduce_only else req.notional_usd)
 

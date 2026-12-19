@@ -98,7 +98,7 @@ class PublicExchangeFeed:
         okx_base_url: str = DEFAULT_OKX_FEED_URL,
         clock: Callable[[], float] | None = None,
     ) -> None:
-        self._client = httpx.Client(transport=transport, timeout=timeout_sec)
+        self._client = httpx.Client(transport=transport, timeout=timeout_sec, trust_env=False)
         self._cache_ttl = max(0.0, float(cache_ttl_sec))
         self._clock = clock if clock is not None else time.time
         self._binance_base = binance_base_url.rstrip("/")

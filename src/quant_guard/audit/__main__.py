@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             anchors = load_anchors(args.anchors)
             verifier = AnchorVerifier(args.pubkey)
-            result = store.verify_audit_chain(anchors=anchors, verifier=verifier)
+            result = store.verify_audit_chain(anchors=anchors, verifier=verifier, require_anchor=True)
         finally:
             store.close()
         print(json.dumps(result, indent=2, ensure_ascii=False))

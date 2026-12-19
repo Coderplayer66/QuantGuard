@@ -1,13 +1,13 @@
-# QuantGuard — Zero-Trust AI Trading Safety Gateway & Pre-Trade Risk Firewall
+# QuantGuard — Token-Authenticated Fail-Closed AI Trading Safety Gateway
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
-[![Red-Team Suite](https://img.shields.io/badge/Red--Team%20Benchmark-23%2F23%20PASSED-10b981.svg)](docs/evidence/redteam_audit_report.json)
+[![Red-Team Suite](https://img.shields.io/badge/Self--Authored%20Red--Team-23%2F23%20PASSED-10b981.svg)](docs/evidence/redteam_audit_report.json)
 
-**QuantGuard** is a lean, fail-closed **AI Trading Safety Gateway & Tiered MCP Risk Firewall** that sits between untrusted AI trading agents (Claude Code, Cursor, Codex, custom LLM pipelines) and centralized crypto perpetual exchanges (**Binance**, **Bybit**, **OKX**).
+**QuantGuard** is a lean, token-authenticated, fail-closed **Pre-Trade Risk Firewall & Tiered MCP Safety Gateway** that sits between untrusted AI trading agents (Claude Code, Cursor, Codex, custom LLM pipelines) and centralized crypto perpetual exchanges (**Binance**, **Bybit**, **OKX**).
 
-> **Safety Notice (Paper & Testnet Only):**  
-> QuantGuard is an open-source research and security engineering project. Mainnet order URLs are **hard-refused in code** (`MAINNET_URL_REFUSED`). It does **not** provide investment advice and is **not** intended for real-money trading.
+> **Safety Scope (Paper Default · Experimental Testnet Only):**  
+> QuantGuard is an open-source research and security engineering project. Execution endpoints and permission checks enforce a hardcoded testnet/simulated URL allowlist (`MAINNET_URL_REFUSED`). It does **not** provide investment advice and is **not** intended for real-money trading.
 
 > **Interactive Security Console (GitHub Pages):**  
 > Opens in strict read-only public mode using the shared `firewall_engine.js` verified against the Python engine (80 golden vectors + 500 fuzz parity vectors).
@@ -53,12 +53,12 @@ flowchart LR
 
 ## Known Limitations
 
-1. **Unanchored Audit Window:** Audit rows created after the most recent Ed25519 checkpoint (`unanchored_entries` in `/api/status` and `verify_audit_chain()`) are protected by the HMAC chain but not yet externally anchored until the next periodic/critical/exit checkpoint.
-2. **Single-Host SQLite WAL:** Designed for a single sidecar/gateway process per SQLite database. Not suitable for horizontally scaled multi-instance deployments without migrating state and locks to a shared transactional database.
-3. **L4 Liquidation Buffer at Low Leverage:** Under the default `max_leverage: 3` policy, isolated liquidation distance (~32.5%) is well outside typical stop distances, so L4 primarily enforces stop presence, direction, and wide-stop step-down. When `max_leverage` is raised (e.g. `10x`), the fee-aware buffer becomes the primary constraint.
-4. **Simplified Paper Execution Model:** `PaperExecutor` fills marketable limit orders at touch and market orders at touch + fixed slippage (`2 bps`). It does not simulate orderbook depth, partial fills, funding settlement, or queue priority.
-5. **Testnet vs Production Liquidity:** Exchange testnets differ materially from live markets in spread, depth, matching latency, and error rates.
-6. **Optional Testnet Smoke Test:** `scripts/testnet_smoke.py` requires network access and user-provided testnet credentials and is **not** executed automatically.
+1. **Paper Stops Are Recorded-Only:** `PaperExecutor` records server-side stops in `paper_stop_orders` and exposes `PaperLedger.evaluate_stops()`, but no background price-polling loop is enabled by default in this release; resting limit orders are not re-evaluated or expired automatically.
+2. **Testnet Execution Is Experimental:** `TestnetExecutor` targets a single configured venue, does not issue exchange-side leverage/margin configuration calls, reports fills on order acceptance rather than polling confirmed exchange fills, and has not been verified end-to-end against live testnet credentials across all three venues. Account exposure/PnL checks currently read from the local `PaperLedger`.
+3. **Simulation vs Authoritative Endpoints:** Only `POST /api/v1/orders` (and MCP `qg_place_order` when a router is attached) uses authoritative server-side quotes and account state. `POST /api/v1/evaluate` is forced to `simulate=True` when a router is active unless `--trust-caller-market-data` is explicitly passed.
+4. **Ed25519 Anchors Require Explicit Key Wiring:** Docker Compose mounts a separate anchor volume, but signing is disabled (`anchors_enabled: false`) until `--anchor-private-key` / `--anchor-public-key` are configured. Entries written after the latest checkpoint (`unanchored_entries`) remain protected by the HMAC chain until the next checkpoint.
+5. **Single-Host SQLite WAL & Latency Scope:** Designed for a single gateway process per SQLite database. Latency numbers measure in-process rule evaluation on one host and exclude HTTP, auth, market-data fetch, and exchange execution.
+6. **L4 Liquidation Buffer at Low Leverage:** Under the default `max_leverage: 3` policy, isolated liquidation distance (~32.5%) is well outside typical stop distances; L4 becomes the primary leverage constraint when `max_leverage` is raised.
 7. **No Investment Advice / No Real Funds:** Provided strictly for safety architecture, red-team evaluation, and paper/testnet experimentation.
 
 ---
@@ -134,15 +134,15 @@ python3 scripts/export_pages_demo.py
 ```bash
 # 1) Create client registry (config/clients.yaml is gitignored)
 cp config/clients.example.yaml config/clients.yaml
-python3 -m quant_guard.auth gen-token \
+PYTHONPATH=src python3 -m quant_guard.auth gen-token \
   --client-id cursor --actor agent:cursor --role agent \
   --scopes evaluate,submit,propose,kill,read_status
 
 # 2) Generate Ed25519 keypair for audit checkpoint anchors (stored outside DB dir)
-python3 -m quant_guard.audit keygen --out-dir ~/.quant_guard_keys
+PYTHONPATH=src python3 -m quant_guard.audit keygen --out-dir ~/.quant_guard_keys
 
 # 3) Verify audit chain + signed anchors offline
-python3 -m quant_guard.audit verify \
+PYTHONPATH=src python3 -m quant_guard.audit verify \
   --db .runtime/quant_guard.db \
   --anchors anchors/audit_anchors.jsonl \
   --pubkey ~/.quant_guard_keys/anchor_ed25519_public.pem \

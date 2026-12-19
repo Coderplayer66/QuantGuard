@@ -93,6 +93,7 @@ class GatewayContext:
             "mode": "READ_ONLY_PUBLIC" if self.read_only else f"GATEWAY_{self.executor_mode}",
             "auth_mode": "READ_ONLY_PUBLIC" if self.read_only else "BEARER_TOKEN_REQUIRED",
             "audit_key_mode": store.audit_key_mode,
+            "anchors_enabled": store.anchor_signer is not None,
             "executor_mode": self.executor_mode,
             "market_data_mode": self.market_data_mode,
             "trust_caller_market_data": self.trust_caller_market_data,
@@ -193,6 +194,14 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
             auth_header = self.headers.get("Authorization")
             client = ctx.clients.authenticate(auth_header)
             if client is None:
+                try:
+                    ctx.firewall.store.append_audit(
+                        "AUTH_FAILED",
+                        "anonymous",
+                        {"path": urlparse(self.path).path, "method": self.command},
+                    )
+                except Exception:
+                    pass
                 self._send_json(
                     HTTPStatus.UNAUTHORIZED,
                     {"ok": False, "error": "UNAUTHENTICATED", "message": "Valid Bearer token required."},
@@ -202,6 +211,14 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
 
         def _require_scope(self, client: ClientRecord, scope: str) -> bool:
             if not client.has_scope(scope):
+                try:
+                    ctx.firewall.store.append_audit(
+                        "AUTH_SCOPE_DENIED",
+                        client.actor,
+                        {"client_id": client.client_id, "required_scope": scope, "path": urlparse(self.path).path},
+                    )
+                except Exception:
+                    pass
                 self._send_json(
                     HTTPStatus.FORBIDDEN,
                     {
@@ -344,7 +361,12 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
                     )
                     result["actor"] = client.actor
                     result["trust_caller_market_data"] = ctx.trust_caller_market_data
-                    status_code = HTTPStatus.SERVICE_UNAVAILABLE if result.get("error") == "MARKET_DATA_UNAVAILABLE" else HTTPStatus.OK
+                    if result.get("http_status") == 409 or result.get("error") in ("IDEMPOTENCY_CONFLICT", "IDEMPOTENCY_IN_FLIGHT"):
+                        status_code = HTTPStatus.CONFLICT
+                    elif result.get("error") == "MARKET_DATA_UNAVAILABLE":
+                        status_code = HTTPStatus.SERVICE_UNAVAILABLE
+                    else:
+                        status_code = HTTPStatus.OK
                     self._send_json(status_code, result)
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
@@ -355,6 +377,12 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
                     intent, quote, account, simulate = _parse_eval_payload(
                         body, authenticated_actor=client.actor
                     )
+                    # When authoritative router is active and caller data is untrusted,
+                    # /evaluate is strictly simulation-only (cannot pollute proposals/rolling state).
+                    forced_sim = False
+                    if ctx.router is not None and not ctx.trust_caller_market_data and not simulate:
+                        simulate = True
+                        forced_sim = True
                     required_scope = "evaluate" if simulate else "submit"
                     if not self._require_scope(client, required_scope):
                         return
@@ -364,6 +392,7 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
                         {
                             "ok": True,
                             "simulate": simulate,
+                            "forced_simulation": forced_sim,
                             "actor": client.actor,
                             "decision": decision.to_dict(),
                             "kill_switch": ctx.firewall.store.get_kill_switch_state(),
@@ -415,6 +444,8 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
                     )
                 if res.get("error") == "TOTP_NOT_CONFIGURED":
                     status_code = HTTPStatus.SERVICE_UNAVAILABLE
+                elif res.get("error") == "TOTP_RATE_LIMITED":
+                    status_code = HTTPStatus.TOO_MANY_REQUESTS
                 elif res.get("ok"):
                     status_code = HTTPStatus.OK
                 else:
@@ -459,6 +490,8 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
                 )
                 if res.get("error") == "TOTP_NOT_CONFIGURED":
                     status_code = HTTPStatus.SERVICE_UNAVAILABLE
+                elif res.get("error") == "TOTP_RATE_LIMITED":
+                    status_code = HTTPStatus.TOO_MANY_REQUESTS
                 elif res.get("ok"):
                     status_code = HTTPStatus.OK
                 else:

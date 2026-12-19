@@ -1,0 +1,21 @@
+# Exclude secrets, runtime state, and VCS metadata from Docker build context
+.git/
+.gitignore
+.env
+*.env
+config/clients.yaml
+.runtime/
+anchors/
+keys/
+*.key
+*.pem
+*.ed25519
+*.db
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store

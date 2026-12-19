@@ -2,6 +2,20 @@
 
 All notable changes to QuantGuard are documented here.
 
+## [0.3.1] — 2026-12-19
+
+Security hardening patch addressing independent red-team audit findings.
+
+### Security Fixes
+- **Concurrency Atomicity**: Serialized `OrderFirewall.evaluate()` and `ExecutionRouter.submit_order()` critical sections under `store._lock` so concurrent threads cannot bypass per-actor rolling, velocity, or gross exposure caps.
+- **Rolling Double-Count Fix**: Added `proposals.executed_at` tracking and `exclude_proposal_id` during HITL revalidation so approved orders > \$4,000 (up to \$5,000) execute without being double-counted against the \$8,000 rolling hard cap.
+- **Atomic Intent-Bound Idempotency**: Keyed `executions` by `(actor, client_order_id)` with SHA-256 `intent_hash` pre-reservation (`IN_FLIGHT`), returning `409 IDEMPOTENCY_CONFLICT` on payload mismatch and avoiding terminal caching of transient `ERROR` results.
+- **Anchor Verification Fail-Closed & Restart Continuity**: `verify_audit_chain()` rejects unverified anchors (`ANCHOR_VERIFIER_REQUIRED`) when `verifier` is missing, supports `require_anchor=True` (enforced by CLI `verify`), handles malformed JSONL without HTTP 500, hydrates `_last_emitted_anchor_seq` on startup to prevent duplicate checkpoint sequences, and surfaces `anchors_enabled` in `/api/status`.
+- **Docker & Key Hardening**: Added `.dockerignore` (excluding `config/clients.yaml`, `.env`, keys, DBs), rejected placeholder/`< 32`-byte HMAC keys in `ENV`/`KEY_FILE` modes, and raised `HMAC_KEY_SOURCE_CONFLICT` when both env and key file are set.
+- **Mainnet Guard & Network Isolation**: Enforced `TESTNET_BASE_URL_ALLOWLIST` inside `verify_testnet_key_permissions()`, added `VENUE_MISMATCH` check in `TestnetExecutor.place()`, and disabled proxy env-var hijacking (`httpx.Client(trust_env=False)`).
+- **TOTP Rate-Limiting & `/evaluate` Guard**: Added persistent 5-failures / 5-minute TOTP lockout (`429 TOTP_RATE_LIMITED`), `AUTH_FAILED` / `AUTH_SCOPE_DENIED` audit logging, and forced `simulate=True` on `/api/v1/evaluate` whenever an authoritative router is active (unless `--trust-caller-market-data`).
+- **Evidence & Documentation Alignment**: Added `expected_code` to all 23 self-authored red-team scenarios and tightened README/limitation wording (paper stops recorded-only, testnet execution experimental, latency excludes HTTP/auth/market-data).
+
 ## [0.3.0] — 2026-12-19
 
 Gateway upgrade resolving D3 and D4: server-side market data, key custody, and Paper/Testnet execution router.
