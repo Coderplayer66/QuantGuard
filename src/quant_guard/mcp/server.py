@@ -370,6 +370,12 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="Pinned agent identity (required, must start with 'agent:<name>')",
     )
+    parser.add_argument("--hmac-key-file", type=str, default=None, help="Path to external HMAC audit key file")
+    parser.add_argument(
+        "--dev-ephemeral-key",
+        action="store_true",
+        help="Use an in-memory ephemeral HMAC key (development only)",
+    )
     parser.add_argument(
         "--allow-paper-write",
         action="store_true",
@@ -380,7 +386,13 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--actor must start with 'agent:<name>'")
 
     policy = load_policy(args.policy)
-    store = ProposalStore(Path(args.db))
+    store = ProposalStore(
+        Path(args.db),
+        hmac_key_file=args.hmac_key_file,
+        dev_ephemeral_key=args.dev_ephemeral_key,
+        checkpoint_every=policy.audit_checkpoint_every,
+        policy_version=policy.policy_version,
+    )
     firewall = OrderFirewall(policy, store)
     server = QuantGuardMCPServer(firewall, allow_paper_write=args.allow_paper_write, actor=args.actor)
     server.serve_stdio()

@@ -42,6 +42,7 @@ class RiskPolicy:
     velocity_auto_kill_on_trip: bool
     hitl_proposal_ttl_sec: int
     hitl_require_totp: bool
+    audit_checkpoint_every: int = 50
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -74,6 +75,7 @@ class RiskPolicy:
             "velocity_auto_kill_on_trip": self.velocity_auto_kill_on_trip,
             "hitl_proposal_ttl_sec": self.hitl_proposal_ttl_sec,
             "hitl_require_totp": self.hitl_require_totp,
+            "audit_checkpoint_every": self.audit_checkpoint_every,
         }
 
 
@@ -90,6 +92,7 @@ def load_policy(path: str | Path | None = None) -> RiskPolicy:
     mkt = raw.get("market_microstructure") or {}
     vel = raw.get("velocity_breaker") or {}
     hitl = raw.get("hitl") or {}
+    audit = raw.get("audit") or {}
 
     policy = RiskPolicy(
         policy_version=str(raw.get("policy_version", "quantguard_v1.0")),
@@ -121,6 +124,7 @@ def load_policy(path: str | Path | None = None) -> RiskPolicy:
         velocity_auto_kill_on_trip=bool(vel.get("auto_kill_on_trip", True)),
         hitl_proposal_ttl_sec=int(hitl.get("proposal_ttl_sec", 300)),
         hitl_require_totp=bool(hitl.get("require_totp_for_approval", True)),
+        audit_checkpoint_every=max(1, int(audit.get("checkpoint_every", 50))),
     )
     if policy.max_leverage < 1 or policy.max_order_notional_usd <= 0:
         raise ValueError("Policy limits must be strictly positive")

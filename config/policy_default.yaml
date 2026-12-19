@@ -52,3 +52,6 @@ velocity_breaker:
 hitl:
   proposal_ttl_sec: 300                 # Pending human-approval proposals expire in 5 minutes
   require_totp_for_approval: true
+
+audit:
+  checkpoint_every: 50                  # Emit signed Ed25519 anchor every N audit entries

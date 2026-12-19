@@ -16,12 +16,14 @@ import math
 import os
 import secrets
 import sqlite3
+import sys
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from quant_guard.audit.anchor import DEFAULT_ANCHOR_PATH, AnchorSigner, AnchorVerifier, append_anchor, load_anchors
 from quant_guard.vendor_prism.security.totp_qr import verify_totp
 
 GENESIS_HASH = "0" * 64
@@ -39,24 +41,129 @@ def _canonical_json(obj: Any) -> str:
 class ProposalStore:
     """Thread-safe SQLite WAL store for QuantGuard HITL proposals, decisions, and HMAC audit chain."""
 
-    def __init__(self, db_path: str | Path, *, hmac_key: bytes | str | None = None) -> None:
+    def __init__(
+        self,
+        db_path: str | Path,
+        *,
+        hmac_key: bytes | str | None = None,
+        hmac_key_file: str | Path | None = None,
+        dev_ephemeral_key: bool = False,
+        anchor_signer: AnchorSigner | None = None,
+        anchor_verifier: AnchorVerifier | None = None,
+        anchor_path: str | Path | None = None,
+        checkpoint_every: int = 50,
+        policy_version: str = "quantguard_v1.0",
+    ) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        if hmac_key is None:
-            env_key = os.environ.get("QUANT_GUARD_HMAC_KEY", "").strip()
-            if env_key:
-                self._hmac_key = env_key.encode("utf-8")
-            else:
-                self._hmac_key = self._load_or_create_key(self.db_path.with_suffix(".hmac.key"))
-        elif isinstance(hmac_key, str):
-            self._hmac_key = hmac_key.encode("utf-8")
-        else:
-            self._hmac_key = bytes(hmac_key)
+        self._hmac_key, self.audit_key_mode = self._resolve_hmac_key(
+            db_path=self.db_path,
+            hmac_key=hmac_key,
+            hmac_key_file=hmac_key_file,
+            dev_ephemeral_key=dev_ephemeral_key,
+        )
+
+        self.anchor_signer = anchor_signer
+        self.anchor_verifier = anchor_verifier
+        self.anchor_path: Path | None = (
+            Path(anchor_path)
+            if anchor_path is not None
+            else (DEFAULT_ANCHOR_PATH if anchor_signer is not None else None)
+        )
+        self.checkpoint_every = max(1, int(checkpoint_every))
+        self.policy_version = str(policy_version)
+        self._last_emitted_anchor_seq = 0
 
         self._lock = threading.RLock()
         self._totp_replay_cache: set[tuple[int, str]] = set()
         self._conn = self._open_connection()
         self._init_schema()
+
+    @staticmethod
+    def _resolve_hmac_key(
+        *,
+        db_path: Path,
+        hmac_key: bytes | str | None,
+        hmac_key_file: str | Path | None,
+        dev_ephemeral_key: bool,
+    ) -> tuple[bytes, str]:
+        if hmac_key is not None:
+            raw = hmac_key.encode("utf-8") if isinstance(hmac_key, str) else bytes(hmac_key)
+            if not raw:
+                raise ValueError("Explicit hmac_key cannot be empty")
+            return raw, "EXPLICIT_ARG"
+
+        env_key = os.environ.get("QUANT_GUARD_HMAC_KEY", "").strip()
+        if env_key:
+            return env_key.encode("utf-8"), "ENV"
+
+        if hmac_key_file is not None:
+            key_path = Path(hmac_key_file)
+            if not key_path.exists():
+                raise FileNotFoundError(f"HMAC key file not found: {key_path}")
+            raw = key_path.read_bytes().strip()
+            if not raw:
+                raise ValueError(f"HMAC key file is empty: {key_path}")
+            try:
+                if key_path.resolve().parent == db_path.resolve().parent:
+                    print(
+                        f"WARNING: HMAC key file ({key_path}) is in the same directory as the database ({db_path}). "
+                        "Store the HMAC key on separate storage in production.",
+                        file=sys.stderr,
+                    )
+            except OSError:
+                pass
+            return raw, "KEY_FILE"
+
+        if dev_ephemeral_key:
+            return secrets.token_hex(32).encode("utf-8"), "EPHEMERAL_DEV"
+
+        raise RuntimeError(
+            "Fail-closed: no HMAC audit key configured. Provide hmac_key, QUANT_GUARD_HMAC_KEY, "
+            "--hmac-key-file <path>, or --dev-ephemeral-key (development only)."
+        )
+
+    def emit_checkpoint(
+        self,
+        *,
+        seq: int | None = None,
+        head_hash: str | None = None,
+        ts_utc: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Sign and append an Ed25519 checkpoint anchor if anchor_signer is configured."""
+        if self.anchor_signer is None or self.anchor_path is None:
+            return None
+        with self._lock:
+            if seq is None or head_hash is None:
+                row = self._get_conn().execute(
+                    "SELECT seq, entry_hash, ts_utc FROM audit_chain ORDER BY seq DESC LIMIT 1"
+                ).fetchone()
+                if row is None:
+                    return None
+                seq = int(row["seq"])
+                head_hash = str(row["entry_hash"])
+                ts_utc = ts_utc or str(row["ts_utc"])
+            if seq <= self._last_emitted_anchor_seq:
+                return None
+            anchor = self.anchor_signer.sign_checkpoint(
+                seq=seq,
+                head_hash=head_hash,
+                policy_version=self.policy_version,
+                ts_utc=ts_utc,
+            )
+            append_anchor(self.anchor_path, anchor)
+            self._last_emitted_anchor_seq = int(seq)
+            return anchor
+
+    def _maybe_checkpoint_periodic(self, audit: dict[str, Any]) -> None:
+        if self.anchor_signer is None:
+            return
+        if int(audit["seq"]) % self.checkpoint_every == 0:
+            self.emit_checkpoint(
+                seq=int(audit["seq"]),
+                head_hash=str(audit["entry_hash"]),
+                ts_utc=str(audit["ts_utc"]),
+            )
 
     def _open_connection(self) -> sqlite3.Connection:
         conn = sqlite3.connect(
@@ -74,6 +181,11 @@ class ProposalStore:
     def close(self) -> None:
         with self._lock:
             if self._conn is not None:
+                if self.anchor_signer is not None:
+                    try:
+                        self.emit_checkpoint()
+                    except Exception:
+                        pass
                 self._conn.close()
                 self._conn = None
 
@@ -81,20 +193,6 @@ class ProposalStore:
         if self._conn is None:
             self._conn = self._open_connection()
         return self._conn
-
-    @staticmethod
-    def _load_or_create_key(key_path: Path) -> bytes:
-        if key_path.exists():
-            raw = key_path.read_bytes().strip()
-            if raw:
-                return raw
-        generated = secrets.token_hex(32).encode("utf-8")
-        key_path.write_bytes(generated)
-        try:
-            os.chmod(key_path, 0o600)
-        except OSError:
-            pass
-        return generated
 
     def _init_schema(self) -> None:
         with self._lock:
@@ -296,13 +394,19 @@ class ProposalStore:
                     now=now,
                 )
                 conn.execute("COMMIT")
+                self._maybe_checkpoint_periodic(res)
                 return res
             except Exception:
                 conn.execute("ROLLBACK")
                 raise
 
-    def verify_audit_chain(self) -> dict[str, Any]:
-        """Verify every link in the SHA-256 + HMAC-SHA256 audit chain."""
+    def verify_audit_chain(
+        self,
+        *,
+        anchors: list[dict[str, Any]] | None = None,
+        verifier: AnchorVerifier | None = None,
+    ) -> dict[str, Any]:
+        """Verify every link in the SHA-256 + HMAC-SHA256 audit chain and optional Ed25519 anchors."""
         with self._lock:
             conn = self._get_conn()
             rows = conn.execute(
@@ -313,6 +417,7 @@ class ProposalStore:
         expected_seq = 1
         expected_prev = GENESIS_HASH
         head_hash = GENESIS_HASH
+        seq_to_hash: dict[int, str] = {}
 
         for row in rows:
             seq = int(row["seq"])
@@ -322,6 +427,8 @@ class ProposalStore:
                     "total_entries": len(rows),
                     "head_hash": head_hash,
                     "broken_seq": seq,
+                    "last_anchor_seq": 0,
+                    "unanchored_entries": len(rows),
                     "reason": f"SEQUENCE_GAP: expected seq {expected_seq}, found {seq}",
                 }
             if str(row["prev_hash"]) != expected_prev:
@@ -330,6 +437,8 @@ class ProposalStore:
                     "total_entries": len(rows),
                     "head_hash": head_hash,
                     "broken_seq": seq,
+                    "last_anchor_seq": 0,
+                    "unanchored_entries": len(rows),
                     "reason": "PREV_HASH_MISMATCH",
                 }
             calc_hash, calc_hmac = self._compute_entry_hashes(
@@ -346,6 +455,8 @@ class ProposalStore:
                     "total_entries": len(rows),
                     "head_hash": head_hash,
                     "broken_seq": seq,
+                    "last_anchor_seq": 0,
+                    "unanchored_entries": len(rows),
                     "reason": "ENTRY_HASH_TAMPERED",
                 }
             if not hmac.compare_digest(calc_hmac, str(row["entry_hmac"])):
@@ -354,17 +465,87 @@ class ProposalStore:
                     "total_entries": len(rows),
                     "head_hash": head_hash,
                     "broken_seq": seq,
+                    "last_anchor_seq": 0,
+                    "unanchored_entries": len(rows),
                     "reason": "HMAC_SIGNATURE_INVALID",
                 }
+            seq_to_hash[seq] = calc_hash
             expected_prev = calc_hash
             head_hash = calc_hash
             expected_seq += 1
+
+        eff_verifier = verifier if verifier is not None else self.anchor_verifier
+        eff_anchors = anchors
+        if eff_anchors is None and self.anchor_path is not None and self.anchor_path.exists():
+            eff_anchors = load_anchors(self.anchor_path)
+
+        last_anchor_seq = 0
+        if eff_anchors:
+            prev_anchor_seq = 0
+            for anchor in eff_anchors:
+                if eff_verifier is not None and not eff_verifier.verify_checkpoint(anchor):
+                    return {
+                        "ok": False,
+                        "total_entries": len(rows),
+                        "head_hash": head_hash,
+                        "broken_seq": int(anchor.get("seq", 0)) if isinstance(anchor, dict) else None,
+                        "last_anchor_seq": last_anchor_seq,
+                        "unanchored_entries": max(0, len(rows) - last_anchor_seq),
+                        "reason": "ANCHOR_SIGNATURE_INVALID",
+                    }
+                try:
+                    a_seq = int(anchor["seq"])
+                    a_hash = str(anchor["head_hash"])
+                except (KeyError, TypeError, ValueError):
+                    return {
+                        "ok": False,
+                        "total_entries": len(rows),
+                        "head_hash": head_hash,
+                        "broken_seq": None,
+                        "last_anchor_seq": last_anchor_seq,
+                        "unanchored_entries": max(0, len(rows) - last_anchor_seq),
+                        "reason": "ANCHOR_MALFORMED",
+                    }
+                if a_seq <= prev_anchor_seq:
+                    return {
+                        "ok": False,
+                        "total_entries": len(rows),
+                        "head_hash": head_hash,
+                        "broken_seq": a_seq,
+                        "last_anchor_seq": last_anchor_seq,
+                        "unanchored_entries": max(0, len(rows) - last_anchor_seq),
+                        "reason": "ANCHOR_SEQUENCE_NOT_MONOTONIC",
+                    }
+                prev_anchor_seq = a_seq
+                if a_seq > len(rows):
+                    return {
+                        "ok": False,
+                        "total_entries": len(rows),
+                        "head_hash": head_hash,
+                        "broken_seq": a_seq,
+                        "last_anchor_seq": a_seq,
+                        "unanchored_entries": 0,
+                        "reason": "TAIL_TRUNCATED_BELOW_ANCHOR",
+                    }
+                if not hmac.compare_digest(seq_to_hash[a_seq], a_hash):
+                    return {
+                        "ok": False,
+                        "total_entries": len(rows),
+                        "head_hash": head_hash,
+                        "broken_seq": a_seq,
+                        "last_anchor_seq": a_seq,
+                        "unanchored_entries": max(0, len(rows) - a_seq),
+                        "reason": "ANCHOR_HASH_MISMATCH",
+                    }
+                last_anchor_seq = a_seq
 
         return {
             "ok": True,
             "total_entries": len(rows),
             "head_hash": head_hash,
             "broken_seq": None,
+            "last_anchor_seq": last_anchor_seq,
+            "unanchored_entries": max(0, len(rows) - last_anchor_seq),
             "reason": "VERIFIED",
         }
 
@@ -415,6 +596,11 @@ class ProposalStore:
                     now=ts,
                 )
                 conn.execute("COMMIT")
+                self.emit_checkpoint(
+                    seq=int(audit["seq"]),
+                    head_hash=str(audit["entry_hash"]),
+                    ts_utc=str(audit["ts_utc"]),
+                )
                 return {
                     "active": True,
                     "reason": reason,
@@ -504,6 +690,11 @@ class ProposalStore:
                 conn.execute("COMMIT")
                 if cache_token is not None:
                     self._totp_replay_cache.add(cache_token)
+                self.emit_checkpoint(
+                    seq=int(audit["seq"]),
+                    head_hash=str(audit["entry_hash"]),
+                    ts_utc=str(audit["ts_utc"]),
+                )
                 return {"ok": True, "active": False, "audit_hash": audit["entry_hash"]}
             except Exception:
                 conn.execute("ROLLBACK")
@@ -593,6 +784,7 @@ class ProposalStore:
                     now=ts,
                 )
                 conn.execute("COMMIT")
+                self._maybe_checkpoint_periodic(audit)
                 return audit
             except Exception:
                 conn.execute("ROLLBACK")
@@ -1006,6 +1198,14 @@ class ProposalStore:
                 conn.execute("COMMIT")
                 if cache_token is not None:
                     self._totp_replay_cache.add(cache_token)
+                if approve:
+                    self.emit_checkpoint(
+                        seq=int(audit["seq"]),
+                        head_hash=str(audit["entry_hash"]),
+                        ts_utc=str(audit["ts_utc"]),
+                    )
+                else:
+                    self._maybe_checkpoint_periodic(audit)
                 return {
                     "ok": True,
                     "proposal_id": proposal_id,

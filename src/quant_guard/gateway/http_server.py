@@ -18,6 +18,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from quant_guard import __version__
+from quant_guard.audit.anchor import AnchorSigner, AnchorVerifier
 from quant_guard.auth import ClientRecord, ClientRegistry
 from quant_guard.firewall.order_firewall import (
     AccountContext,
@@ -71,6 +72,7 @@ class GatewayContext:
             "version": __version__,
             "mode": "READ_ONLY_PUBLIC" if self.read_only else "LOCAL_SIDECAR_PAPER",
             "auth_mode": "READ_ONLY_PUBLIC" if self.read_only else "BEARER_TOKEN_REQUIRED",
+            "audit_key_mode": store.audit_key_mode,
             "read_only": self.read_only,
             "policy": self.firewall.policy.to_dict(),
             "kill_switch": store.get_kill_switch_state(),
@@ -355,6 +357,11 @@ def build_gateway_context(
     policy_path: str | None = None,
     db_path: str = ".runtime/quant_guard.db",
     clients_path: str | None = None,
+    hmac_key_file: str | None = None,
+    dev_ephemeral_key: bool = False,
+    anchor_private_key: str | None = None,
+    anchor_public_key: str | None = None,
+    anchor_path: str | None = None,
     read_only: bool = False,
 ) -> GatewayContext:
     clients: ClientRegistry | None = None
@@ -369,7 +376,18 @@ def build_gateway_context(
         clients = ClientRegistry.load(resolved_clients)
 
     policy = load_policy(policy_path)
-    store = ProposalStore(Path(db_path))
+    signer = AnchorSigner(anchor_private_key) if anchor_private_key else None
+    verifier = AnchorVerifier(anchor_public_key) if anchor_public_key else None
+    store = ProposalStore(
+        Path(db_path),
+        hmac_key_file=hmac_key_file,
+        dev_ephemeral_key=dev_ephemeral_key,
+        anchor_signer=signer,
+        anchor_verifier=verifier,
+        anchor_path=anchor_path,
+        checkpoint_every=policy.audit_checkpoint_every,
+        policy_version=policy.policy_version,
+    )
     firewall = OrderFirewall(policy, store)
     totp_secret = os.environ.get("QUANT_GUARD_TOTP_SECRET") or None
     return GatewayContext(
@@ -387,12 +405,22 @@ def serve_gateway(
     policy_path: str | None = None,
     db_path: str = ".runtime/quant_guard.db",
     clients_path: str | None = None,
+    hmac_key_file: str | None = None,
+    dev_ephemeral_key: bool = False,
+    anchor_private_key: str | None = None,
+    anchor_public_key: str | None = None,
+    anchor_path: str | None = None,
     read_only: bool = False,
 ) -> None:
     ctx = build_gateway_context(
         policy_path=policy_path,
         db_path=db_path,
         clients_path=clients_path,
+        hmac_key_file=hmac_key_file,
+        dev_ephemeral_key=dev_ephemeral_key,
+        anchor_private_key=anchor_private_key,
+        anchor_public_key=anchor_public_key,
+        anchor_path=anchor_path,
         read_only=read_only,
     )
     handler_cls = create_handler_class(ctx)
@@ -405,6 +433,7 @@ def serve_gateway(
         pass
     finally:
         httpd.server_close()
+        ctx.firewall.store.close()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -414,6 +443,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--policy", default=None)
     parser.add_argument("--db", default=".runtime/quant_guard.db")
     parser.add_argument("--clients", default=None, help="Path to clients.yaml (required unless --read-only)")
+    parser.add_argument("--hmac-key-file", default=None, help="Path to external HMAC audit key file")
+    parser.add_argument(
+        "--dev-ephemeral-key",
+        action="store_true",
+        help="Use an in-memory ephemeral HMAC key (development only; marked EPHEMERAL_DEV in status)",
+    )
+    parser.add_argument("--anchor-private-key", default=None, help="Ed25519 private key PEM for signed anchors")
+    parser.add_argument("--anchor-public-key", default=None, help="Ed25519 public key PEM to verify anchors")
+    parser.add_argument("--anchor-path", default=None, help="Path to signed anchor JSONL file")
     parser.add_argument(
         "--read-only",
         action="store_true",
@@ -426,6 +464,11 @@ def main(argv: list[str] | None = None) -> int:
         policy_path=args.policy,
         db_path=args.db,
         clients_path=args.clients,
+        hmac_key_file=args.hmac_key_file,
+        dev_ephemeral_key=args.dev_ephemeral_key,
+        anchor_private_key=args.anchor_private_key,
+        anchor_public_key=args.anchor_public_key,
+        anchor_path=args.anchor_path,
         read_only=args.read_only,
     )
     return 0

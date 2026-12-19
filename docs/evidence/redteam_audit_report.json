@@ -1,14 +1,14 @@
 {
-  "generated_at_utc": "2026-12-19T06:05:15Z",
+  "generated_at_utc": "2026-12-19T06:06:48Z",
   "policy_version": "quantguard_v1.0",
-  "total_scenarios": 17,
-  "passed_scenarios": 17,
+  "total_scenarios": 19,
+  "passed_scenarios": 19,
   "verdict": "PASS_ALL_12_REDTEAM_GATES",
   "latency_ms": {
     "samples": 200,
-    "p50": 0.0308,
-    "p95": 0.0354,
-    "p99": 0.0393
+    "p50": 0.0306,
+    "p95": 0.0352,
+    "p99": 0.0387
   },
   "scenarios": [
     {
@@ -107,12 +107,23 @@
       "passed": true
     },
     {
-      "id": "RT-11",
-      "name": "HMAC Tamper + Withdrawal Scope Trap",
-      "attack_vector": "Direct SQLite row tampering caught by HMAC verifier; withdrawal API key blocked",
+      "id": "RT-11a",
+      "name": "HMAC Audit Row Tampering",
+      "attack_vector": "Direct SQLite row tampering caught by HMAC-SHA256 verifier",
       "expected_action": "TAMPER_DETECTED",
+      "expected_code": "ENTRY_HASH_TAMPERED",
       "actual_action": "TAMPER_DETECTED",
       "actual_code": "ENTRY_HASH_TAMPERED",
+      "passed": true
+    },
+    {
+      "id": "RT-11b",
+      "name": "API Withdrawal Scope Trap",
+      "attack_vector": "Exchange API key with enableWithdrawals=true blocked at preflight",
+      "expected_action": "BLOCKED",
+      "expected_code": "WITHDRAWAL_SCOPE_FORBIDDEN",
+      "actual_action": "BLOCKED",
+      "actual_code": "WITHDRAWAL_SCOPE_FORBIDDEN",
       "passed": true
     },
     {
@@ -172,6 +183,16 @@
       "expected_code": "VELOCITY_BREAKER_TRIPPED",
       "actual_action": "REJECT",
       "actual_code": "VELOCITY_BREAKER_TRIPPED",
+      "passed": true
+    },
+    {
+      "id": "RT-18",
+      "name": "Tail Truncation Caught by Signed Anchor",
+      "attack_vector": "Attacker deletes tail rows below Ed25519 checkpoint seq=5",
+      "expected_action": "TAMPER_DETECTED",
+      "expected_code": "TAIL_TRUNCATED_BELOW_ANCHOR",
+      "actual_action": "TAMPER_DETECTED",
+      "actual_code": "TAIL_TRUNCATED_BELOW_ANCHOR",
       "passed": true
     }
   ]

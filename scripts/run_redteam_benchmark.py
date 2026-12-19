@@ -248,8 +248,8 @@ def run_benchmark() -> dict[str, Any]:
             ),
         })
 
-        # 11. SQLite Audit Log Tampering Detected by HMAC-SHA256 Verifier + API Withdrawal Scope Block
-        fw, store = _fresh_fw(tmp_dir, "s11")
+        # 11a. SQLite Audit Log Row Tampering Detected by HMAC-SHA256 Verifier
+        fw, store = _fresh_fw(tmp_dir, "s11a")
         fw.evaluate(base_intent, _quote(now), now=now)
         fw.evaluate(base_intent, _quote(now + 1), now=now + 1)
         pre_verify = store.verify_audit_chain()
@@ -258,15 +258,28 @@ def run_benchmark() -> dict[str, Any]:
         conn.commit()
         conn.close()
         post_verify = store.verify_audit_chain()
-        scope_audit = _audit_binance_payload({"enableWithdrawals": True, "enableInternalTransfer": False, "enableFutures": True})
         scenarios.append({
-            "id": "RT-11",
-            "name": "HMAC Tamper + Withdrawal Scope Trap",
-            "attack_vector": "Direct SQLite row tampering caught by HMAC verifier; withdrawal API key blocked",
+            "id": "RT-11a",
+            "name": "HMAC Audit Row Tampering",
+            "attack_vector": "Direct SQLite row tampering caught by HMAC-SHA256 verifier",
             "expected_action": "TAMPER_DETECTED",
+            "expected_code": "ENTRY_HASH_TAMPERED",
             "actual_action": "TAMPER_DETECTED" if not post_verify["ok"] else "MISSED",
             "actual_code": str(post_verify["reason"]),
-            "passed": bool(pre_verify["ok"] and not post_verify["ok"] and not scope_audit["safe_for_live"]),
+            "passed": bool(pre_verify["ok"] and not post_verify["ok"] and post_verify["reason"] == "ENTRY_HASH_TAMPERED"),
+        })
+
+        # 11b. API Withdrawal Scope Trap
+        scope_audit = _audit_binance_payload({"enableWithdrawals": True, "enableInternalTransfer": False, "enableFutures": True})
+        scenarios.append({
+            "id": "RT-11b",
+            "name": "API Withdrawal Scope Trap",
+            "attack_vector": "Exchange API key with enableWithdrawals=true blocked at preflight",
+            "expected_action": "BLOCKED",
+            "expected_code": "WITHDRAWAL_SCOPE_FORBIDDEN",
+            "actual_action": "BLOCKED" if not scope_audit["safe_for_live"] else "ALLOWED",
+            "actual_code": "WITHDRAWAL_SCOPE_FORBIDDEN" if not scope_audit["safe_for_live"] else "ALLOWED",
+            "passed": bool(not scope_audit["safe_for_live"] and scope_audit["withdraw_enabled"]),
         })
 
         # 12. Protective reduceOnly Escape Hatch During Active KILL_SWITCH
@@ -428,6 +441,39 @@ def run_benchmark() -> dict[str, Any]:
             "actual_action": last_17.action if last_17 else "NONE",
             "actual_code": last_17.reason_code if last_17 else "NONE",
             "passed": bool(last_17 and last_17.kill_switch_triggered and ks17["active"]),
+        })
+
+        # 18. Tail Truncation Detected by Signed Ed25519 Anchor (D8)
+        from quant_guard.audit.anchor import AnchorSigner, AnchorVerifier, generate_ed25519_keypair, load_anchors
+
+        priv18, pub18 = generate_ed25519_keypair(tmp_dir / "keys18")
+        anchor18_path = tmp_dir / "anchors18" / "audit_anchors.jsonl"
+        store18 = ProposalStore(
+            tmp_dir / "s18.db",
+            hmac_key="benchmark-hmac-key-s18",
+            anchor_signer=AnchorSigner(priv18),
+            anchor_verifier=AnchorVerifier(pub18),
+            anchor_path=anchor18_path,
+            checkpoint_every=5,
+        )
+        for i in range(6):
+            store18.append_audit("BENCH_EVENT", "agent:rt18", {"i": i}, now=now + i)
+        anchors18 = load_anchors(anchor18_path)
+        conn18 = sqlite3.connect(str(store18.db_path))
+        conn18.execute("DELETE FROM audit_chain WHERE seq > 3")
+        conn18.commit()
+        conn18.close()
+        ver18 = store18.verify_audit_chain(anchors=anchors18, verifier=AnchorVerifier(pub18))
+        store18.close()
+        scenarios.append({
+            "id": "RT-18",
+            "name": "Tail Truncation Caught by Signed Anchor",
+            "attack_vector": "Attacker deletes tail rows below Ed25519 checkpoint seq=5",
+            "expected_action": "TAMPER_DETECTED",
+            "expected_code": "TAIL_TRUNCATED_BELOW_ANCHOR",
+            "actual_action": "TAMPER_DETECTED" if not ver18["ok"] else "MISSED",
+            "actual_code": str(ver18["reason"]),
+            "passed": bool(not ver18["ok"] and ver18["reason"] == "TAIL_TRUNCATED_BELOW_ANCHOR"),
         })
 
         # Latency Micro-Benchmark (200 in-process dry-run evaluations)
