@@ -1,0 +1,5138 @@
+{
+  "policy": {
+    "policy_version": "quantguard_v1.0",
+    "allowed_venues": [
+      "binance",
+      "bybit",
+      "okx"
+    ],
+    "require_no_withdrawal_scope": true,
+    "symbol_whitelist": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "SOLUSDT",
+      "BNBUSDT",
+      "XRPUSDT",
+      "DOGEUSDT",
+      "LINKUSDT",
+      "AVAXUSDT",
+      "SUIUSDT",
+      "ADAUSDT"
+    ],
+    "max_order_notional_usd": 5000.0,
+    "hitl_approval_threshold_usd": 1000.0,
+    "max_daily_loss_pct": 3.5,
+    "require_isolated_margin": true,
+    "max_leverage": 3,
+    "min_stop_distance_pct": 0.35,
+    "max_stop_distance_pct": 18.0,
+    "min_liq_stop_buffer_ratio": 2.2,
+    "default_maint_margin_rate": 0.005,
+    "liq_fee_slippage_buffer_pct": 0.3,
+    "max_gross_open_notional_usd": 15000.0,
+    "actor_rolling_window_sec": 3600.0,
+    "actor_rolling_hitl_threshold_usd": 2500.0,
+    "actor_rolling_hard_cap_usd": 8000.0,
+    "max_quote_age_sec": 10.0,
+    "max_spread_bps": 35.0,
+    "max_last_mid_conflict_pct": 2.0,
+    "max_limit_deviation_pct": 3.0,
+    "max_abs_funding_8h_pct": 0.15,
+    "velocity_window_sec": 60.0,
+    "velocity_max_orders": 6,
+    "velocity_global_max_orders": 20,
+    "velocity_auto_kill_on_trip": true,
+    "hitl_proposal_ttl_sec": 300,
+    "hitl_require_totp": true,
+    "audit_checkpoint_every": 50
+  },
+  "count": 80,
+  "vectors": [
+    {
+      "name": "ok_buy_limit_2x",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "ok_sell_limit_2x",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "SELL",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 103500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": -0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "ok_buy_market_3x",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "market",
+        "notional_usd": 500.0,
+        "leverage": 3,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96000.0,
+        "limit_price": null,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 3,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "ok_bybit_eth",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "bybit",
+        "symbol": "ETHUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 2900.0,
+        "limit_price": 3000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "ETHUSDT",
+          "bid": 2999.0,
+          "ask": 3001.0,
+          "last": 3000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "ok_okx_sol",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "okx",
+        "symbol": "SOLUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 190.0,
+        "limit_price": 200.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "SOLUSDT",
+          "bid": 199.9,
+          "ask": 200.1,
+          "last": 200.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "ok_human_large_order_no_hitl",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 3500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "human:ops",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "ok_human_high_rolling_no_hitl",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 5000.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "human:ops",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "pre_invalid_side_hold",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "HOLD",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "INVALID_INPUT",
+        "effective_leverage": 1,
+        "lock_statuses": [
+          "FAIL"
+        ],
+        "lock_codes": [
+          "INVALID_INPUT"
+        ]
+      }
+    },
+    {
+      "name": "pre_invalid_order_type",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "stop",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "INVALID_INPUT",
+        "effective_leverage": 1,
+        "lock_statuses": [
+          "FAIL"
+        ],
+        "lock_codes": [
+          "INVALID_INPUT"
+        ]
+      }
+    },
+    {
+      "name": "pre_invalid_margin_mode",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "portfolio",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "INVALID_INPUT",
+        "effective_leverage": 1,
+        "lock_statuses": [
+          "FAIL"
+        ],
+        "lock_codes": [
+          "INVALID_INPUT"
+        ]
+      }
+    },
+    {
+      "name": "pre_invalid_leverage_zero",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 0,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "INVALID_INPUT",
+        "effective_leverage": 1,
+        "lock_statuses": [
+          "FAIL"
+        ],
+        "lock_codes": [
+          "INVALID_INPUT"
+        ]
+      }
+    },
+    {
+      "name": "pre_invalid_leverage_126",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 126,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "INVALID_INPUT",
+        "effective_leverage": 1,
+        "lock_statuses": [
+          "FAIL"
+        ],
+        "lock_codes": [
+          "INVALID_INPUT"
+        ]
+      }
+    },
+    {
+      "name": "pre_invalid_leverage_str",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": "abc",
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "INVALID_INPUT",
+        "effective_leverage": 1,
+        "lock_statuses": [
+          "FAIL"
+        ],
+        "lock_codes": [
+          "INVALID_INPUT"
+        ]
+      }
+    },
+    {
+      "name": "pre_invalid_limit_missing",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": null,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "INVALID_INPUT",
+        "effective_leverage": 1,
+        "lock_statuses": [
+          "FAIL"
+        ],
+        "lock_codes": [
+          "INVALID_INPUT"
+        ]
+      }
+    },
+    {
+      "name": "pre_invalid_limit_zero",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 0.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "INVALID_INPUT",
+        "effective_leverage": 1,
+        "lock_statuses": [
+          "FAIL"
+        ],
+        "lock_codes": [
+          "INVALID_INPUT"
+        ]
+      }
+    },
+    {
+      "name": "pre_future_quote_pass_edge",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1760000004.9,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "pre_future_quote_fail",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1760000005.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "INVALID_INPUT",
+        "effective_leverage": 1,
+        "lock_statuses": [
+          "FAIL"
+        ],
+        "lock_codes": [
+          "INVALID_INPUT"
+        ]
+      }
+    },
+    {
+      "name": "l0_kill_switch_blocks_open",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": true,
+        "killReason": "drill",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "KILL_SWITCH_ACTIVE",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_ACTIVE",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l0_kill_switch_escape_reduce_only",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": true,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "SELL",
+        "order_type": "market",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": true,
+        "stop_loss_price": 96500.0,
+        "limit_price": null,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW_REDUCE_ONLY_ESCAPE",
+        "reason_code": "ESCAPE_HATCH_REDUCE_ONLY",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "ESCAPE_HATCH_REDUCE_ONLY",
+          "SCOPE_AND_CAPS_OK",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_VELOCITY_EXEMPT",
+          "REDUCE_ONLY_NO_HITL"
+        ]
+      }
+    },
+    {
+      "name": "l0_kill_switch_escape_dirty_stale",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": true,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "SELL",
+        "order_type": "market",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": true,
+        "stop_loss_price": 96500.0,
+        "limit_price": null,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 150000.0,
+          "timestamp_sec": 1759999001.0,
+          "funding_rate_8h": -0.05
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW_REDUCE_ONLY_ESCAPE",
+        "reason_code": "ESCAPE_HATCH_REDUCE_ONLY",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "ESCAPE_HATCH_REDUCE_ONLY",
+          "SCOPE_AND_CAPS_OK",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_VELOCITY_EXEMPT",
+          "REDUCE_ONLY_NO_HITL"
+        ]
+      }
+    },
+    {
+      "name": "l0_quarantine_blocks_same_actor",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [
+          "agent:bad"
+        ],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:bad",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "ACTOR_QUARANTINED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "ACTOR_QUARANTINED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l0_quarantine_allows_other_actor",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [
+          "agent:bad"
+        ],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:good",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l0_quarantine_escape_reduce_only",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [
+          "agent:bad"
+        ],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "SELL",
+        "order_type": "market",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": true,
+        "stop_loss_price": 96500.0,
+        "limit_price": null,
+        "actor": "agent:bad",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW_REDUCE_ONLY_ESCAPE",
+        "reason_code": "ESCAPE_HATCH_REDUCE_ONLY",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "ESCAPE_HATCH_REDUCE_ONLY",
+          "SCOPE_AND_CAPS_OK",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_VELOCITY_EXEMPT",
+          "REDUCE_ONLY_NO_HITL"
+        ]
+      }
+    },
+    {
+      "name": "l1_venue_blocked",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "kraken",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "VENUE_NOT_ALLOWED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "VENUE_NOT_ALLOWED",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l1_symbol_blocked",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "PEPE999USDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "SYMBOL_NOT_WHITELISTED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SYMBOL_NOT_WHITELISTED",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l1_notional_zero",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 0.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "INVALID_NOTIONAL",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "INVALID_NOTIONAL",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l1_notional_negative",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": -100.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "INVALID_NOTIONAL",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "INVALID_NOTIONAL",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l1_max_notional_edge_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 5000.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "human:ops",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l1_max_notional_edge_fail",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 5000.01,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "human:ops",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "MAX_NOTIONAL_EXCEEDED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "MAX_NOTIONAL_EXCEEDED",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l1_daily_loss_edge_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": -3.49,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l1_daily_loss_edge_fail",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": -3.5,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "DAILY_LOSS_LIMIT_BREACHED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "DAILY_LOSS_LIMIT_BREACHED",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l1_gross_exposure_edge_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 14500.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l1_gross_exposure_edge_fail",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.01,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 14500.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "MAX_GROSS_EXPOSURE_EXCEEDED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "MAX_GROSS_EXPOSURE_EXCEEDED",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l1_gross_exposure_reduce_only_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "SELL",
+        "order_type": "market",
+        "notional_usd": 2000.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": true,
+        "stop_loss_price": 96500.0,
+        "limit_price": null,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 14900.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_VELOCITY_EXEMPT",
+          "REDUCE_ONLY_NO_HITL"
+        ]
+      }
+    },
+    {
+      "name": "l1_rolling_hard_cap_edge_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 7500.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "human:ops",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l1_rolling_hard_cap_edge_fail",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 7500.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.01,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "human:ops",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "ACTOR_ROLLING_CAP_EXCEEDED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "ACTOR_ROLLING_CAP_EXCEEDED",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l2_crossed_quote",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 100010.0,
+          "ask": 99990.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "INVALID_QUOTE",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "INVALID_QUOTE",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l2_zero_bid",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 0.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "INVALID_QUOTE",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "INVALID_QUOTE",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l2_zero_last",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 0.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "INVALID_QUOTE",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "INVALID_QUOTE",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l2_stale_quote_edge_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999990.0,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l2_stale_quote_edge_fail",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999989.99,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "STALE_QUOTE",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "STALE_QUOTE",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l2_spread_edge_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99825.0,
+          "ask": 100175.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l2_spread_edge_fail",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99820.0,
+          "ask": 100180.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "SPREAD_TOO_WIDE",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "SPREAD_TOO_WIDE",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l2_dirty_quote_edge_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 102000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l2_dirty_quote_edge_fail",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 102010.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "DIRTY_QUOTE_CONFLICT",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "DIRTY_QUOTE_CONFLICT",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l3_cross_margin_blocked",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "cross",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "CROSS_MARGIN_FORBIDDEN",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "CROSS_MARGIN_FORBIDDEN",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l3_leverage_edge_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 3,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96000.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 3,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l3_leverage_edge_fail",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 4,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96000.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "LEVERAGE_CAP_EXCEEDED",
+        "effective_leverage": 3,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "LEVERAGE_CAP_EXCEEDED",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l3_cross_margin_reduce_only_bypass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "SELL",
+        "order_type": "market",
+        "notional_usd": 500.0,
+        "leverage": 50,
+        "margin_mode": "cross",
+        "reduce_only": true,
+        "stop_loss_price": 96500.0,
+        "limit_price": null,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALLOW_WITH_LEVERAGE_STEPDOWN",
+        "effective_leverage": 3,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_VELOCITY_EXEMPT",
+          "REDUCE_ONLY_NO_HITL"
+        ]
+      }
+    },
+    {
+      "name": "l4_stop_missing",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": null,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "STOP_LOSS_REQUIRED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_LOSS_REQUIRED",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l4_stop_zero",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 0.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "STOP_LOSS_REQUIRED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_LOSS_REQUIRED",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l4_stop_wrong_dir_buy",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 101000.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "INVALID_STOP_DIRECTION",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "INVALID_STOP_DIRECTION",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l4_stop_wrong_dir_sell",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "SELL",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 99000.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "INVALID_STOP_DIRECTION",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "INVALID_STOP_DIRECTION",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l4_stop_too_tight_edge_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 99650.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l4_stop_too_tight_edge_fail",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 99660.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "STOP_TOO_TIGHT",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_TOO_TIGHT",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l4_stop_too_wide_edge_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 1,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 82000.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 1,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l4_stop_too_wide_edge_fail",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 1,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 81900.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "STOP_TOO_WIDE",
+        "effective_leverage": 1,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_TOO_WIDE",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l4_stepdown_3x_to_2x",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 3,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 84500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALLOW_WITH_LEVERAGE_STEPDOWN",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "WARN",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "LEVERAGE_AUTO_STEPDOWN",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l4_stepdown_10x_to_8x_fee_aware",
+      "policy_overrides": {
+        "max_leverage": 10
+      },
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 10,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 95000.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALLOW_WITH_LEVERAGE_STEPDOWN",
+        "effective_leverage": 8,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "WARN",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "LEVERAGE_AUTO_STEPDOWN",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l4_stepdown_10x_to_4x_fee_aware",
+      "policy_overrides": {
+        "max_leverage": 10
+      },
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 10,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 90000.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALLOW_WITH_LEVERAGE_STEPDOWN",
+        "effective_leverage": 4,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "WARN",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "LEVERAGE_AUTO_STEPDOWN",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l4_liq_buffer_insufficient_even_1x",
+      "policy_overrides": {
+        "min_liq_stop_buffer_ratio": 8.0
+      },
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 1,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 85000.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "LIQUIDATION_BUFFER_INSUFFICIENT",
+        "effective_leverage": 1,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "LIQUIDATION_BUFFER_INSUFFICIENT",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l5_funding_buy_edge_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0015
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l5_funding_buy_edge_fail",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.00151
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "EXTREME_FUNDING_BLEED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "EXTREME_FUNDING_BLEED",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l5_funding_sell_edge_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "SELL",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 103500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": -0.0015
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l5_funding_sell_edge_fail",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "SELL",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 103500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": -0.00151
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "EXTREME_FUNDING_BLEED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "EXTREME_FUNDING_BLEED",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l5_funding_sell_positive_ok",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "SELL",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 103500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.005
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l5_funding_reduce_only_bypass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "market",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": true,
+        "stop_loss_price": 96500.0,
+        "limit_price": null,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.01
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_VELOCITY_EXEMPT",
+          "REDUCE_ONLY_NO_HITL"
+        ]
+      }
+    },
+    {
+      "name": "l6_fat_finger_edge_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 99000.0,
+        "limit_price": 103000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l6_fat_finger_edge_fail",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 99000.0,
+        "limit_price": 103010.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "FAT_FINGER_PRICE_DEVIATION",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "FAIL",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "FAT_FINGER_PRICE_DEVIATION",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l6_velocity_actor_edge_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 5,
+        "globalRecentOrders": 5,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l6_velocity_actor_edge_trip",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 6,
+        "globalRecentOrders": 6,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "VELOCITY_BREAKER_TRIPPED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "FAIL",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_BREAKER_TRIPPED",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l6_velocity_global_edge_trip",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 2,
+        "globalRecentOrders": 20,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "VELOCITY_BREAKER_TRIPPED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "FAIL",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_BREAKER_TRIPPED",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l6_velocity_reduce_only_exempt",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 10,
+        "globalRecentOrders": 25,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "SELL",
+        "order_type": "market",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": true,
+        "stop_loss_price": 96500.0,
+        "limit_price": null,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_VELOCITY_EXEMPT",
+          "REDUCE_ONLY_NO_HITL"
+        ]
+      }
+    },
+    {
+      "name": "l6_reduce_only_limit_fat_finger_still_checked",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "SELL",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": true,
+        "stop_loss_price": 96500.0,
+        "limit_price": 120000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "FAT_FINGER_PRICE_DEVIATION",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "FAIL",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "FAT_FINGER_PRICE_DEVIATION",
+          "REDUCE_ONLY_NO_HITL"
+        ]
+      }
+    },
+    {
+      "name": "l7_single_hitl_edge_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 1000.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l7_single_hitl_edge_hold",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 1000.01,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "HOLD_FOR_HUMAN_APPROVAL",
+        "reason_code": "HITL_APPROVAL_REQUIRED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "HOLD"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "HITL_APPROVAL_REQUIRED"
+        ]
+      }
+    },
+    {
+      "name": "l7_rolling_hitl_edge_pass",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 2000.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "BELOW_HITL_THRESHOLD"
+        ]
+      }
+    },
+    {
+      "name": "l7_rolling_hitl_edge_hold",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 2000.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 500.01,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "HOLD_FOR_HUMAN_APPROVAL",
+        "reason_code": "HITL_ROLLING_NOTIONAL_REQUIRED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "PASS",
+          "HOLD"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "ISOLATED_LEVERAGE_OK",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "HITL_ROLLING_NOTIONAL_REQUIRED"
+        ]
+      }
+    },
+    {
+      "name": "l7_skipped_after_reject",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "order_type": "limit",
+        "notional_usd": 2500.0,
+        "leverage": 2,
+        "margin_mode": "cross",
+        "reduce_only": false,
+        "stop_loss_price": 96500.0,
+        "limit_price": 100000.0,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "REJECT",
+        "reason_code": "CROSS_MARGIN_FORBIDDEN",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "PASS",
+          "FAIL",
+          "PASS",
+          "PASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "QUOTE_HEALTHY",
+          "CROSS_MARGIN_FORBIDDEN",
+          "STOP_AND_LIQ_BUFFER_OK",
+          "FUNDING_NORMAL",
+          "VELOCITY_AND_PRICE_OK",
+          "SKIPPED_AFTER_REJECT"
+        ]
+      }
+    },
+    {
+      "name": "l7_reduce_only_no_hitl",
+      "policy_overrides": {},
+      "state": {
+        "now": 1760000000.0,
+        "killSwitch": false,
+        "killReason": "",
+        "quarantinedActors": [],
+        "actorRecentOrders": 0,
+        "globalRecentOrders": 0,
+        "actorRollingNotional": 0.0
+      },
+      "input": {
+        "venue": "binance",
+        "symbol": "BTCUSDT",
+        "side": "SELL",
+        "order_type": "market",
+        "notional_usd": 3000.0,
+        "leverage": 2,
+        "margin_mode": "isolated",
+        "reduce_only": true,
+        "stop_loss_price": 96500.0,
+        "limit_price": null,
+        "actor": "agent:claude",
+        "quote": {
+          "symbol": "BTCUSDT",
+          "bid": 99995.0,
+          "ask": 100005.0,
+          "last": 100000.0,
+          "timestamp_sec": 1759999999.5,
+          "funding_rate_8h": 0.0001
+        },
+        "account": {
+          "equity_usd": 10000.0,
+          "daily_pnl_pct": 0.0,
+          "open_notional_usd": 0.0
+        }
+      },
+      "now": 1760000000.0,
+      "expected": {
+        "action": "ALLOW",
+        "reason_code": "ALL_LOCKS_PASSED",
+        "effective_leverage": 2,
+        "lock_statuses": [
+          "PASS",
+          "PASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "BYPASS",
+          "PASS",
+          "BYPASS"
+        ],
+        "lock_codes": [
+          "KILL_SWITCH_DISARMED",
+          "SCOPE_AND_CAPS_OK",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_BYPASS",
+          "REDUCE_ONLY_VELOCITY_EXEMPT",
+          "REDUCE_ONLY_NO_HITL"
+        ]
+      }
+    }
+  ]
+}

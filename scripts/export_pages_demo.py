@@ -68,6 +68,10 @@ def export_pages_bundle() -> None:
 
     (data_dir / "status.json").write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     shutil.copyfile(INDEX_HTML_PATH, docs_dir / "index.html")
+    static_src = INDEX_HTML_PATH.parent / "static" / "firewall_engine.js"
+    static_dst = docs_dir / "static" / "firewall_engine.js"
+    static_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(static_src, static_dst)
     (docs_dir / ".nojekyll").write_text("", encoding="utf-8")
     print(f"Exported GitHub Pages showcase to {docs_dir}")
 

@@ -30,6 +30,10 @@ from quant_guard.firewall.proposal_store import ProposalStore
 from quant_guard.policy import load_policy
 
 INDEX_HTML_PATH = Path(__file__).resolve().parent / "index.html"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+STATIC_WHITELIST: dict[str, tuple[Path, str]] = {
+    "/static/firewall_engine.js": (STATIC_DIR / "firewall_engine.js", "application/javascript; charset=utf-8"),
+}
 DEFAULT_REDTEAM_REPORT_PATH = (
     Path(__file__).resolve().parents[3] / "docs" / "evidence" / "redteam_audit_report.json"
 )
@@ -195,6 +199,14 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "UI_NOT_FOUND"})
                     return
                 self._send_bytes(HTTPStatus.OK, "text/html; charset=utf-8", INDEX_HTML_PATH.read_bytes())
+                return
+
+            if path in STATIC_WHITELIST:
+                asset_path, mime = STATIC_WHITELIST[path]
+                if not asset_path.exists():
+                    self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "ASSET_NOT_FOUND"})
+                    return
+                self._send_bytes(HTTPStatus.OK, mime, asset_path.read_bytes())
                 return
 
             if path == "/api/status":
