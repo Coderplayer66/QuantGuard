@@ -368,6 +368,25 @@
       <div id="policy-grid" class="policy-list"></div>
 
       <div class="section-title" style="margin-top: 18px;">
+        <span>Gateway Runtime Posture</span>
+        <span id="executor-mode-tag" class="tag">PAPER</span>
+      </div>
+      <div id="posture-grid" class="policy-list"></div>
+
+      <div class="section-title" style="margin-top: 18px;">
+        <span>Paper Positions</span>
+        <span id="positions-count-tag" class="tag">0 OPEN</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Venue / Symbol</th><th>Side</th><th>Notional</th><th>Entry / SL</th></tr>
+          </thead>
+          <tbody id="positions-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="section-title" style="margin-top: 18px;">
         <span>Recent Audited Decisions</span>
         <span class="tag">SQLite WAL</span>
       </div>
@@ -700,6 +719,41 @@ function renderStatus(data) {
         <td><code>${esc(d.reason_code)}</code></td>
       </tr>`).join("")
     : `<tr><td colspan="4" style="color:var(--muted)">No live decisions recorded yet — run any preset above.</td></tr>`;
+
+  const execMode = String(data.executor_mode || "PAPER").toUpperCase();
+  const execTag = document.getElementById("executor-mode-tag");
+  if (execTag) execTag.textContent = execMode;
+
+  const postureEntries = [
+    ["Auth Mode", data.auth_mode || (data.read_only ? "READ_ONLY_PUBLIC" : "BEARER_TOKEN_REQUIRED")],
+    ["Audit Key Mode", data.audit_key_mode || "EXTERNALIZED"],
+    ["Latest Anchor Seq", String(audit.last_anchor_seq ?? 0)],
+    ["Unanchored Entries", String(audit.unanchored_entries ?? audit.total_entries ?? 0)],
+    ["Executor Mode", execMode],
+    ["Market Data", String(data.market_data_mode || "PUBLIC")],
+  ];
+  const postureGrid = document.getElementById("posture-grid");
+  if (postureGrid) {
+    postureGrid.innerHTML = postureEntries.map(([k, v]) =>
+      `<div class="policy-kv"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`
+    ).join("");
+  }
+
+  const positions = data.positions || [];
+  const posTag = document.getElementById("positions-count-tag");
+  if (posTag) posTag.textContent = `${positions.length} OPEN`;
+  const posBody = document.getElementById("positions-tbody");
+  if (posBody) {
+    posBody.innerHTML = positions.length
+      ? positions.map(pos => `
+        <tr>
+          <td><code>${esc(String(pos.venue || "").toUpperCase())} ${esc(pos.symbol)}</code></td>
+          <td><code>${esc(pos.side)} ${esc(pos.leverage)}x</code></td>
+          <td><code>$${Number(pos.notional_usd || 0).toLocaleString(undefined, {maximumFractionDigits: 2})}</code></td>
+          <td><code>${Number(pos.entry_price || 0).toFixed(2)} / ${pos.stop_loss_price != null ? Number(pos.stop_loss_price).toFixed(2) : "—"}</code></td>
+        </tr>`).join("")
+      : `<tr><td colspan="4" style="color:var(--muted)">No open paper positions.</td></tr>`;
+  }
 }
 
 async function boot() {

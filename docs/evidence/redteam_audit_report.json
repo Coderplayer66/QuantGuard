@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-19T06:13:54Z",
+  "generated_at_utc": "2026-12-19T06:15:39Z",
   "policy_version": "quantguard_v1.0",
   "total_scenarios": 23,
   "passed_scenarios": 23,
@@ -8,14 +8,14 @@
     "pure_eval": {
       "samples": 1000,
       "p50": 0.0294,
-      "p95": 0.0326,
-      "p99": 0.0383
+      "p95": 0.0317,
+      "p99": 0.0378
     },
     "end_to_end_persisted": {
       "samples": 1000,
-      "p50": 0.0864,
-      "p95": 0.1024,
-      "p99": 0.1281
+      "p50": 0.0881,
+      "p95": 0.1057,
+      "p99": 0.1866
     },
     "environment": {
       "sqlite_synchronous": "NORMAL",

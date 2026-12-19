@@ -2,6 +2,17 @@
 
 All notable changes to QuantGuard are documented here.
 
+## [0.3.0] — 2026-12-19
+
+Gateway upgrade resolving D3 and D4: server-side market data, key custody, and Paper/Testnet execution router.
+
+### Added
+- **D3 (P6 — Authoritative Market Data)**: Added `quant_guard.market` (`MarketDataProvider`, `StaticMarketData`, `PublicExchangeFeed` with Binance/Bybit/OKX parsing, OKX `BTC-USDT-SWAP` mapping, 2s TTL cache, 3s timeout, and fail-closed `MarketDataUnavailable`). Gateway ignores caller `quote`/`account` unless `--trust-caller-market-data` is explicitly passed.
+- **D4 (P6 — Execution Router & Paper Ledger)**: Added `quant_guard.execution` (`PaperLedger`, `PaperExecutor` with server-side `paper_stop_orders` auto-exit, `TestnetExecutor` with hardcoded testnet URL allowlist + OKX `x-simulated-trading: 1` guard + stop-placement failure auto-flatten + secret redaction, SQLite `executions` idempotency, and `verify_testnet_key_permissions`).
+- **New Endpoints & Tools**: Added REST `POST /api/v1/orders`, `GET /api/v1/positions`, approved-proposal fresh re-validation (`APPROVED_BUT_REVALIDATION_FAILED`), MCP `qg_place_order`, and optional `scripts/testnet_smoke.py` (not run without user consent).
+- **Red-Team Expansion**: Added `RT-19` through `RT-22` (total **23/23** scenarios passing).
+- **Docs & Console (P7)**: Rewrote `README.md` with trust boundary, residual risks, Known Limitations, and honest latency table; added `SECURITY.md`; updated Pages console to display auth mode, audit key mode, anchor status, executor mode, and paper positions.
+
 ## [0.2.0] — 2026-12-19
 
 Security hardening release fixing defects D0–D2 and D5–D12.

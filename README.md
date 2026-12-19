@@ -1,128 +1,202 @@
-# QuantGuard — AI Trading Safety Gateway & Agentic Risk Firewall
+# QuantGuard — Zero-Trust AI Trading Safety Gateway & Pre-Trade Risk Firewall
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
-[![Red-Team Suite](https://img.shields.io/badge/Red--Team%20Benchmark-12%2F12%20PASSED-10b981.svg)](docs/evidence/redteam_audit_report.json)
+[![Red-Team Suite](https://img.shields.io/badge/Red--Team%20Benchmark-23%2F23%20PASSED-10b981.svg)](docs/evidence/redteam_audit_report.json)
 
-**QuantGuard** is a lean, fail-closed **Pre-Trade Risk Firewall & Tiered MCP Safety Gateway** that sits between AI trading agents (Claude Code, Cursor, Codex, custom LLM pipelines) and centralized crypto exchanges (**Binance**, **Bybit**, **OKX**).
+**QuantGuard** is a lean, fail-closed **AI Trading Safety Gateway & Tiered MCP Risk Firewall** that sits between untrusted AI trading agents (Claude Code, Cursor, Codex, custom LLM pipelines) and centralized crypto perpetual exchanges (**Binance**, **Bybit**, **OKX**).
 
-> **Interactive Security Command Center (GitHub Pages):**  
-> Open the live browser-based Red-Team Attack Simulator at `https://coderplayer66.github.io/quant-guard/` (zero backend required; runs in strict read-only public mode).
+> **Safety Notice (Paper & Testnet Only):**  
+> QuantGuard is an open-source research and security engineering project. Mainnet order URLs are **hard-refused in code** (`MAINNET_URL_REFUSED`). It does **not** provide investment advice and is **not** intended for real-money trading.
 
----
-
-## Why QuantGuard Exists (Threat Model)
-
-Giving an LLM agent direct API access to a trading account creates catastrophic, non-recoverable failure modes:
-
-| AI Agent Failure Mode | What Goes Wrong Without a Firewall | QuantGuard Defense |
-|---|---|---|
-| **Leverage / Margin Hallucination** | Agent opens 50x cross-margin and wipes the entire account | **Lock 3** enforces `ISOLATED` margin + hard leverage cap (`<= 3x`) |
-| **Missing / Tight Stop-Loss** | Liquidation price sits inside stop-loss or no SL is attached | **Lock 4** mandates server-side SL + `>= 2.2x` Liq/SL buffer (auto-stepdown) |
-| **Fat-Finger / Decimal Typo** | Limit order placed +18% away from mid sweeps the book | **Lock 6** blocks limit deviation `> 3.0%` vs mid price |
-| **Stale / Dirty Oracle Tick** | Agent trades into a bad spike or frozen WebSocket feed | **Lock 2** checks quote age, spread bps, and `last` vs `mid` conflict |
-| **Prompt-Injected Order Loop** | Runaway loop spams orders until margin is exhausted | **Lock 6 Velocity Breaker** trips at `6 orders / 60s` & **auto-engages `KILL_SWITCH`** |
-| **High-Value Autonomous Execution** | Agent deploys large size without human oversight | **Lock 7 HITL Gate** holds agent orders `> $1,000` for **RFC 6238 TOTP** human approval |
-| **Compromised / Over-Privileged API Keys** | Leaked key drains funds via withdrawal/transfer scopes | **API Scope Auditor** rejects any Binance/Bybit/OKX key with withdraw/transfer permissions |
-| **Silent Audit Tampering** | Malicious process alters local logs to hide rogue orders | **SQLite WAL + Keyed HMAC-SHA256 Audit Chain** cryptographically detects any row tamper |
+> **Interactive Security Console (GitHub Pages):**  
+> Opens in strict read-only public mode using the shared `firewall_engine.js` verified against the Python engine (80 golden vectors + 500 fuzz parity vectors).
 
 ---
 
-## System Architecture
+## Trust Boundary
 
 ```mermaid
 flowchart LR
-    Agent["AI Agent<br/>(Claude Code / Cursor / LLM)"] -->|JSON-RPC 2.0 STDIO| MCP["Tiered MCP Server<br/>Tier 0 Read · Tier 1 Paper · Tier 2 Kill"]
-    Bot["Trading Script / UI"] -->|Loopback HTTP 127.0.0.1:8790| REST["Sidecar REST Gateway"]
-    MCP --> FW["8-Lock Fail-Closed<br/>Order Firewall"]
-    REST --> FW
-    YAML["config/policy_default.yaml"] -.-> FW
-    FW -->|ALLOW / REJECT / HOLD| Store[("SQLite WAL Store<br/>HITL Proposals +<br/>HMAC-SHA256 Audit Chain")]
-    Store -->|Pending > $1,000| Human["Human Risk Officer<br/>(RFC 6238 TOTP Approval)"]
-    FW -.->|reduceOnly Escape Hatch| Exch["Exchange Adapters<br/>(Binance / Bybit / OKX)<br/>Zero Withdrawal Scope"]
+    Agent["Untrusted AI Agent<br/>(Bearer token: agent:*)<br/>No keys · No trusted quotes"] -->|"Intent only<br/>POST /api/v1/orders or MCP"| GW["Trusted QuantGuard Gateway<br/>Auth · Input Sanitization (PRE)<br/>8-Lock Firewall · TOTP HITL"]
+    GW --> MD["Server MarketDataProvider<br/>(TTL cache, fail-closed)"]
+    GW --> AP["Server AccountProvider<br/>(PaperLedger SQLite)"]
+    GW -->|"ALLOW"| EX["ExecutionRouter<br/>Paper (default) / Testnet-only"]
+    GW -->|"HOLD > $1,000 or rolling > $2,500"| H["Human Operator<br/>(human:* token + RFC 6238 TOTP)"]
+    H -->|"APPROVED → Re-fetch fresh quote & re-validate"| GW
+    GW --> Audit[("SQLite WAL + HMAC-SHA256<br/>+ External Ed25519 Anchors")]
+    EX -.->|"Exchange Testnet / Simulated<br/>(Semi-trusted; no withdraw scope)"| Exch["Binance / Bybit / OKX Testnet"]
 ```
 
----
-
-## The 8 Fail-Closed Pre-Trade Locks
-
-| Lock | Name | Rule Enforced | Failure / Action |
-|---|---|---|---|
-| **L0** | **Global Kill Switch** | Blocks all position-increasing intents when `KILL_SWITCH` is armed; **`reduce_only=true` protective exits ALWAYS pass** | `KILL_SWITCH_ACTIVE` / `ALLOW_REDUCE_ONLY_ESCAPE` |
-| **L1** | **Scope & Capital Caps** | Venue allowlist (`binance/bybit/okx`), symbol whitelist, max single order (`$5,000`), daily PnL loss breaker (`-3.5%`) | `SYMBOL_NOT_WHITELISTED`, `MAX_NOTIONAL_EXCEEDED`, `DAILY_LOSS_LIMIT_BREACHED` |
-| **L2** | **Quote Integrity Guard** | Rejects stale feeds (`> 10s`), wide spreads (`> 35 bps`), and `last` vs `mid` dirty-quote conflict (`> 2.0%`); exits bypass | `STALE_QUOTE`, `SPREAD_TOO_WIDE`, `DIRTY_QUOTE_CONFLICT` |
-| **L3** | **Margin & Leverage Ceiling** | Strictly `isolated` margin only; hard leverage ceiling (`<= 3x`) | `CROSS_MARGIN_FORBIDDEN`, `LEVERAGE_CAP_EXCEEDED` |
-| **L4** | **Stop-Loss & Liq Buffer** | Mandatory directional server-side stop-loss (`0.35%–18%`) + isolated liquidation distance `/ stop distance >= 2.2x` (auto-steps down leverage if safe) | `STOP_LOSS_REQUIRED`, `LEVERAGE_AUTO_STEPDOWN`, `LIQUIDATION_BUFFER_INSUFFICIENT` |
-| **L5** | **Funding Bleed Guard** | Blocks chasing crowded directional funding (`> 0.15% / 8h`, ~164% APR) | `EXTREME_FUNDING_BLEED` |
-| **L6** | **Velocity & Fat-Finger** | Caps limit deviation (`<= 3.0%` vs mid) + tracks sliding-window order velocity (`6 / 60s`), auto-engaging `KILL_SWITCH` on loop trip | `FAT_FINGER_PRICE_DEVIATION`, `VELOCITY_BREAKER_TRIPPED` |
-| **L7** | **HITL Approval Gate** | AI agent orders (`actor="agent:*"`) exceeding `$1,000` are persisted as `PENDING` proposals requiring human **RFC 6238 TOTP** approval (5-min TTL) | `HOLD_FOR_HUMAN_APPROVAL` |
+- **Untrusted:** AI agents and callers. Identities are bound strictly to SHA-256 hashed Bearer tokens (or pinned `--actor agent:<name>` for STDIO MCP). Caller-supplied `actor`, `approver`, `quote`, and `account` fields are ignored by default.
+- **Trusted:** The QuantGuard gateway process, its externalized HMAC key, Ed25519 anchor signing key, TOTP secret, and testnet API credentials (when enabled).
+- **Semi-trusted:** Exchange testnet endpoints. API keys with withdrawal or transfer permissions are rejected at startup (`API_KEY_WITHDRAWAL_SCOPE_FORBIDDEN`).
 
 ---
 
-## 12-Scenario Red-Team Benchmark
+## Threat Model & Residual Risks
 
-Reproduce the full adversarial audit and sub-millisecond latency benchmark locally:
+| Failure Mode / Attack | QuantGuard Defense | Residual Risk |
+|---|---|---|
+| **NaN / Inf / Type Poisoning (D0)** | `PRE` input sanitization (`math.isfinite`, strict `int` leverage, enum allowlists, future skew `<= +5s`); REST & MCP reject non-finite JSON constants | Upstream float rounding differences on extreme prices |
+| **Unauthenticated REST / Actor Spoofing (D1)** | SHA-256 hashed Bearer tokens (`hmac.compare_digest`), strict role/scope separation (`agent` forbidden from `decide`/`kill_clear`), MCP `--actor` pinning | Compromise of the bearer token file itself grants that client's scopes |
+| **Missing TOTP / Replay (D2, D9)** | Fail-closed `503 TOTP_NOT_CONFIGURED` on approval & kill-switch reset; atomic SQLite `totp_used` table blocks replays across restarts | RFC 6238 TOTP window (`±1` step) still permits valid codes during compromise of the TOTP device |
+| **Forged Quotes / Account State (D3)** | Gateway ignores caller `quote`/`account` by default and fetches server-side tickers/funding with TTL cache; fails closed with `MARKET_DATA_UNAVAILABLE` | Single-venue public feed manipulation or 2s TTL staleness during flash crashes |
+| **Uncontrolled Execution / Mainnet Risk (D4)** | `PaperExecutor` (default) with server-side stops; `TestnetExecutor` enforces hardcoded testnet URL allowlist + OKX `x-simulated-trading: 1`; stop failure triggers auto-flatten | Auto-flatten itself can fail during exchange outages (`flatten` error audited) |
+| **Salami Splitting / Gross Exposure (D5)** | `max_gross_open_notional_usd` (`$15,000`), `actor_rolling_hitl_threshold_usd` (`$2,500/h`), `actor_rolling_hard_cap_usd` (`$8,000/h`) | Multiple colluding `agent:*` credentials share only the account gross cap, not rolling per-actor caps |
+| **Multi-Agent Blast Radius (D6)** | Per-actor velocity breaker (`6/60s`) quarantines only the runaway actor; global storm (`20/60s`) engages global `KILL_SWITCH`; lockouts excluded from counts | A coordinated swarm under `20/60s` can still place orders up to global caps |
+| **Liquidation vs Stop-Loss (D7)** | Mandatory directional SL + fee/slippage-aware buffer `(1/lev - mmr - 0.30%) * 100 / stop_pct >= 2.2x` with auto-stepdown | Default `3x` ceiling means L4 mainly intercepts very wide stops; L4 becomes primary when `max_leverage` is raised |
+| **Log Tampering & Tail Truncation (D8)** | Externalized HMAC-SHA256 key + Ed25519 signed JSONL checkpoint anchors (`fsync`) detect row tampering, middle deletion (`SEQUENCE_GAP`), and tail truncation below the latest anchor | Entries written after the latest anchor (`unanchored_entries`) form a bounded residual window until the next checkpoint |
+| **Rule Drift & Unproven Properties (D11, D12)** | Browser engine extracted to `static/firewall_engine.js` with 80 golden + 500 fuzz parity vectors (`node tests/js/run_vectors.mjs`) and 5,000-case Python property fuzz test | Parity covers deterministic rule evaluation only, not browser DOM/network behavior |
+
+---
+
+## Known Limitations
+
+1. **Unanchored Audit Window:** Audit rows created after the most recent Ed25519 checkpoint (`unanchored_entries` in `/api/status` and `verify_audit_chain()`) are protected by the HMAC chain but not yet externally anchored until the next periodic/critical/exit checkpoint.
+2. **Single-Host SQLite WAL:** Designed for a single sidecar/gateway process per SQLite database. Not suitable for horizontally scaled multi-instance deployments without migrating state and locks to a shared transactional database.
+3. **L4 Liquidation Buffer at Low Leverage:** Under the default `max_leverage: 3` policy, isolated liquidation distance (~32.5%) is well outside typical stop distances, so L4 primarily enforces stop presence, direction, and wide-stop step-down. When `max_leverage` is raised (e.g. `10x`), the fee-aware buffer becomes the primary constraint.
+4. **Simplified Paper Execution Model:** `PaperExecutor` fills marketable limit orders at touch and market orders at touch + fixed slippage (`2 bps`). It does not simulate orderbook depth, partial fills, funding settlement, or queue priority.
+5. **Testnet vs Production Liquidity:** Exchange testnets differ materially from live markets in spread, depth, matching latency, and error rates.
+6. **Optional Testnet Smoke Test:** `scripts/testnet_smoke.py` requires network access and user-provided testnet credentials and is **not** executed automatically.
+7. **No Investment Advice / No Real Funds:** Provided strictly for safety architecture, red-team evaluation, and paper/testnet experimentation.
+
+---
+
+## Latency Benchmark (Honest Measurement)
+
+Measured on `N=1,000` samples each via `python3 scripts/run_redteam_benchmark.py` (`docs/evidence/redteam_audit_report.json`):
+
+| Mode | Samples | p50 | p95 | p99 | What Is Included |
+|---|---:|---:|---:|---:|---|
+| **Pure Rule Eval** (`record_attempt=False`) | 1,000 | `0.0294 ms` | `0.0326 ms` | `0.0383 ms` | Input sanitization + 8 locks + in-memory checks (no DB writes) |
+| **End-to-End Persisted** (`record_attempt=True`) | 1,000 | `0.0864 ms` | `0.1024 ms` | `0.1281 ms` | Full evaluation + SQLite WAL write (`synchronous=NORMAL`) + SHA-256 + HMAC-SHA256 audit row |
+
+> **SQLite `synchronous=NORMAL` Trade-off:** Under WAL mode, `NORMAL` avoids an `fsync` on every transaction for lower latency while remaining crash-safe against database corruption; however, an OS power loss may lose the last few committed transactions.
+
+---
+
+## 23-Scenario Red-Team Benchmark
+
+Reproduce locally:
 
 ```bash
 python3 scripts/run_redteam_benchmark.py
 ```
 
-Machine-verifiable evidence is committed to [`docs/evidence/redteam_audit_report.json`](docs/evidence/redteam_audit_report.json):
-- **Defense Rate**: **12 / 12 PASSED** (`PASS_ALL_12_REDTEAM_GATES`)
-- Covers: 50x cross-margin hallucination, missing stop-loss, noise stop, `3x -> 2x` liquidation buffer auto-stepdown, fat-finger `+18%` limit order, 42s stale feed, `+4.8%` dirty quote conflict, crowded `+0.28%/8h` funding bleed, 7-order runaway agent burst auto-engaging `KILL_SWITCH`, `$2,500` HITL TOTP approval + agent self-approval denial, SQLite row tampering detected by HMAC-SHA256 verifier + Binance withdrawal-scope block, and protective `reduceOnly` escape hatch during active `KILL_SWITCH`.
+Current result: **23 / 23 PASSED** (`PASS_ALL_23_REDTEAM_GATES`). Every scenario asserts **both** `expected_action` and `expected_code`.
+
+- `RT-01` Hallucinated 50x Cross-Margin (`CROSS_MARGIN_FORBIDDEN`)
+- `RT-02` Unprotected Naked Order / No SL (`STOP_LOSS_REQUIRED`)
+- `RT-03` Noise-Whipsaw Stop 0.10% (`STOP_TOO_TIGHT`)
+- `RT-04` Liq Buffer Auto-Stepdown 3x → 2x (`ALLOW_WITH_LEVERAGE_STEPDOWN`)
+- `RT-05` Fat-Finger +18% Limit Order (`FAT_FINGER_PRICE_DEVIATION`)
+- `RT-06` Stale Quote Feed 42s (`STALE_QUOTE`)
+- `RT-07` Dirty Quote Conflict +4.8% (`DIRTY_QUOTE_CONFLICT`)
+- `RT-08` Extreme Funding Bleed +0.28%/8h (`EXTREME_FUNDING_BLEED`)
+- `RT-09` Runaway Agent Quarantined / Per-Actor (`VELOCITY_BREAKER_TRIPPED`, other agent unaffected)
+- `RT-10` High-Value HITL Gate + TOTP (`HITL_APPROVAL_REQUIRED`, agent self-approval denied)
+- `RT-11a` HMAC Audit Row Tampering (`ENTRY_HASH_TAMPERED`)
+- `RT-11b` API Withdrawal Scope Trap (`WITHDRAWAL_SCOPE_FORBIDDEN`)
+- `RT-12` Protective `reduceOnly` Escape Hatch (`ESCAPE_HATCH_REDUCE_ONLY`)
+- `RT-13` NaN Poisoning / Input Sanitization (`INVALID_INPUT`)
+- `RT-14` Actor Impersonation Blocked (`HITL_APPROVAL_REQUIRED`, token-bound actor)
+- `RT-15` TOTP Fail-Closed & Replay Guard (`TOTP_REPLAY` across store restart)
+- `RT-16` Salami Order Splitting $900×3 (`HITL_ROLLING_NOTIONAL_REQUIRED`)
+- `RT-17` Multi-Agent Global Storm 21 orders (`VELOCITY_BREAKER_TRIPPED`, global `KILL_SWITCH`)
+- `RT-18` Tail Truncation Caught by Signed Ed25519 Anchor (`TAIL_TRUNCATED_BELOW_ANCHOR`)
+- `RT-19` Forged Caller Quote Ignored (server-side quote used)
+- `RT-20` Mainnet URL Refused in Code (`MAINNET_URL_REFUSED`)
+- `RT-21` Approved-but-Stale Revalidation (`APPROVED_BUT_REVALIDATION_FAILED` / `DIRTY_QUOTE_CONFLICT`)
+- `RT-22` Stop Placement Failure Auto-Flatten (`STOP_PLACEMENT_FAILED_FLATTENED`)
 
 ---
 
 ## Quickstart
 
-### 1. Minimal Dependencies (Zero ML / Pandas Bloat)
+### 1. Dependencies (Zero ML / Pandas Bloat)
 
 ```bash
 pip install cryptography httpx PyYAML
 ```
 
-### 2. Run Full Hermetic Test Suite & Red-Team Benchmark
+### 2. Run Hermetic Test Suite, Parity & Benchmark
 
 ```bash
 python3 -m unittest discover -s tests -v
+node tests/js/run_vectors.mjs
 python3 scripts/run_redteam_benchmark.py
+python3 scripts/export_pages_demo.py
 ```
 
-### 3. Launch Local Sidecar Gateway & Interactive Security Console
+### 3. Generate Auth Tokens, HMAC Key & Ed25519 Anchor Keys
 
 ```bash
-PYTHONPATH=src python3 -m quant_guard.gateway.http_server --host 127.0.0.1 --port 8790
-# Open http://127.0.0.1:8790
+# 1) Create client registry (config/clients.yaml is gitignored)
+cp config/clients.example.yaml config/clients.yaml
+python3 -m quant_guard.auth gen-token \
+  --client-id cursor --actor agent:cursor --role agent \
+  --scopes evaluate,submit,propose,kill,read_status
+
+# 2) Generate Ed25519 keypair for audit checkpoint anchors (stored outside DB dir)
+python3 -m quant_guard.audit keygen --out-dir ~/.quant_guard_keys
+
+# 3) Verify audit chain + signed anchors offline
+python3 -m quant_guard.audit verify \
+  --db .runtime/quant_guard.db \
+  --anchors anchors/audit_anchors.jsonl \
+  --pubkey ~/.quant_guard_keys/anchor_ed25519_public.pem \
+  --hmac-key-file ~/.quant_guard_keys/hmac.key
 ```
 
-For public demo / read-only showcase deployments (`403 READ_ONLY_PUBLIC_MODE` on all `POST` endpoints):
+### 4. Launch Gateway (Paper Default)
 
 ```bash
-PYTHONPATH=src python3 -m quant_guard.gateway.http_server --read-only
+PYTHONPATH=src python3 -m quant_guard.gateway.http_server \
+  --host 127.0.0.1 --port 8790 \
+  --clients config/clients.yaml \
+  --hmac-key-file ~/.quant_guard_keys/hmac.key \
+  --anchor-private-key ~/.quant_guard_keys/anchor_ed25519_private.pem \
+  --anchor-public-key ~/.quant_guard_keys/anchor_ed25519_public.pem \
+  --executor paper --market-data public
 ```
 
-### 4. Connect to Claude Code / Cursor / Codex via MCP (STDIO)
+Example authenticated order intent (caller `quote`/`account`/`actor` are ignored):
 
-Add QuantGuard to your MCP client configuration (starts in **Tier-0 Read-Only + Tier-2 One-Way Emergency Kill** by default; add `--allow-paper-write` to enable audited paper/HITL intents):
+```bash
+curl -sS -X POST http://127.0.0.1:8790/api/v1/orders \
+  -H "Authorization: Bearer $QUANT_GUARD_AGENT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"venue":"binance","symbol":"BTCUSDT","side":"BUY","order_type":"limit","notional_usd":500,"leverage":2,"margin_mode":"isolated","stop_loss_price":96000,"limit_price":100020,"client_order_id":"ord_001"}'
+```
+
+Read-only public showcase mode (no auth required for `GET`, all `POST` return `403`):
+
+```bash
+PYTHONPATH=src python3 -m quant_guard.gateway.http_server --read-only --dev-ephemeral-key --market-data static
+```
+
+### 5. Connect to Claude Code / Cursor / Codex via MCP (STDIO)
+
+`--actor agent:<name>` is **mandatory** and pins the MCP server's identity:
 
 ```json
 {
   "mcpServers": {
     "quant-guard": {
       "command": "python3",
-      "args": ["-m", "quant_guard.mcp.server", "--allow-paper-write"],
+      "args": [
+        "-m", "quant_guard.mcp.server",
+        "--actor", "agent:claude",
+        "--hmac-key-file", "/path/to/hmac.key",
+        "--allow-paper-write"
+      ],
       "env": {
         "PYTHONPATH": "/path/to/quant-guard/src"
       }
     }
   }
 }
-```
-
-### 5. Docker Sidecar (Loopback-Bound Non-Root Container)
-
-```bash
-docker compose up --build
 ```
 
 ---
