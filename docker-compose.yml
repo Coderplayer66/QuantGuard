@@ -4,13 +4,31 @@ services:
     container_name: quant-guard-gateway
     restart: unless-stopped
     ports:
-      # Loopback-only binding by default — never expose an unauthenticated trading firewall to 0.0.0.0
+      # Loopback-only binding by default — access remotely via SSH tunnel or TLS reverse proxy
       - "127.0.0.1:8790:8790"
+    env_file:
+      - .env
     environment:
-      - QUANT_GUARD_READ_ONLY=0
+      - QUANT_GUARD_READ_ONLY=${QUANT_GUARD_READ_ONLY:-0}
+      - QUANT_GUARD_CLIENTS_PATH=${QUANT_GUARD_CLIENTS_PATH:-/app/config/clients.yaml}
+      - QUANT_GUARD_HMAC_KEY=${QUANT_GUARD_HMAC_KEY:?Set QUANT_GUARD_HMAC_KEY in .env}
+      - QUANT_GUARD_TOTP_SECRET=${QUANT_GUARD_TOTP_SECRET:-}
     volumes:
+      # Mount config directory read-only (must contain gitignored config/clients.yaml)
       - ./config:/app/config:ro
+      # Separate volumes for SQLite DB vs external Ed25519 checkpoint anchors
       - quant_guard_runtime:/app/.runtime
+      - quant_guard_anchors:/app/anchors
+      # Optional: mount Ed25519 anchor keypair generated on the server
+      # - ./keys:/app/keys:ro
+    networks:
+      - quant_internal
 
 volumes:
   quant_guard_runtime:
+  quant_guard_anchors:
+
+networks:
+  quant_internal:
+    name: quant_internal
+    driver: bridge
