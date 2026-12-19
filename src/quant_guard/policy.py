@@ -26,6 +26,11 @@ class RiskPolicy:
     max_stop_distance_pct: float
     min_liq_stop_buffer_ratio: float
     default_maint_margin_rate: float
+    liq_fee_slippage_buffer_pct: float
+    max_gross_open_notional_usd: float
+    actor_rolling_window_sec: float
+    actor_rolling_hitl_threshold_usd: float
+    actor_rolling_hard_cap_usd: float
     max_quote_age_sec: float
     max_spread_bps: float
     max_last_mid_conflict_pct: float
@@ -33,6 +38,7 @@ class RiskPolicy:
     max_abs_funding_8h_pct: float
     velocity_window_sec: float
     velocity_max_orders: int
+    velocity_global_max_orders: int
     velocity_auto_kill_on_trip: bool
     hitl_proposal_ttl_sec: int
     hitl_require_totp: bool
@@ -52,6 +58,11 @@ class RiskPolicy:
             "max_stop_distance_pct": self.max_stop_distance_pct,
             "min_liq_stop_buffer_ratio": self.min_liq_stop_buffer_ratio,
             "default_maint_margin_rate": self.default_maint_margin_rate,
+            "liq_fee_slippage_buffer_pct": self.liq_fee_slippage_buffer_pct,
+            "max_gross_open_notional_usd": self.max_gross_open_notional_usd,
+            "actor_rolling_window_sec": self.actor_rolling_window_sec,
+            "actor_rolling_hitl_threshold_usd": self.actor_rolling_hitl_threshold_usd,
+            "actor_rolling_hard_cap_usd": self.actor_rolling_hard_cap_usd,
             "max_quote_age_sec": self.max_quote_age_sec,
             "max_spread_bps": self.max_spread_bps,
             "max_last_mid_conflict_pct": self.max_last_mid_conflict_pct,
@@ -59,6 +70,7 @@ class RiskPolicy:
             "max_abs_funding_8h_pct": self.max_abs_funding_8h_pct,
             "velocity_window_sec": self.velocity_window_sec,
             "velocity_max_orders": self.velocity_max_orders,
+            "velocity_global_max_orders": self.velocity_global_max_orders,
             "velocity_auto_kill_on_trip": self.velocity_auto_kill_on_trip,
             "hitl_proposal_ttl_sec": self.hitl_proposal_ttl_sec,
             "hitl_require_totp": self.hitl_require_totp,
@@ -74,6 +86,7 @@ def load_policy(path: str | Path | None = None) -> RiskPolicy:
     venues = raw.get("venues") or {}
     symbols = raw.get("symbols") or {}
     pos = raw.get("position_limits") or {}
+    exp = raw.get("exposure_limits") or {}
     mkt = raw.get("market_microstructure") or {}
     vel = raw.get("velocity_breaker") or {}
     hitl = raw.get("hitl") or {}
@@ -92,6 +105,11 @@ def load_policy(path: str | Path | None = None) -> RiskPolicy:
         max_stop_distance_pct=float(pos.get("max_stop_distance_pct", 18.0)),
         min_liq_stop_buffer_ratio=float(pos.get("min_liq_stop_buffer_ratio", 2.2)),
         default_maint_margin_rate=float(pos.get("default_maint_margin_rate", 0.005)),
+        liq_fee_slippage_buffer_pct=float(pos.get("liq_fee_slippage_buffer_pct", 0.30)),
+        max_gross_open_notional_usd=float(exp.get("max_gross_open_notional_usd", 15000.0)),
+        actor_rolling_window_sec=float(exp.get("actor_rolling_window_sec", 3600.0)),
+        actor_rolling_hitl_threshold_usd=float(exp.get("actor_rolling_hitl_threshold_usd", 2500.0)),
+        actor_rolling_hard_cap_usd=float(exp.get("actor_rolling_hard_cap_usd", 8000.0)),
         max_quote_age_sec=float(mkt.get("max_quote_age_sec", 10.0)),
         max_spread_bps=float(mkt.get("max_spread_bps", 35.0)),
         max_last_mid_conflict_pct=float(mkt.get("max_last_mid_conflict_pct", 2.0)),
@@ -99,6 +117,7 @@ def load_policy(path: str | Path | None = None) -> RiskPolicy:
         max_abs_funding_8h_pct=float(mkt.get("max_abs_funding_8h_pct", 0.15)),
         velocity_window_sec=float(vel.get("window_sec", 60.0)),
         velocity_max_orders=int(vel.get("max_orders_per_window", 6)),
+        velocity_global_max_orders=int(vel.get("global_max_orders_per_window", 20)),
         velocity_auto_kill_on_trip=bool(vel.get("auto_kill_on_trip", True)),
         hitl_proposal_ttl_sec=int(hitl.get("proposal_ttl_sec", 300)),
         hitl_require_totp=bool(hitl.get("require_totp_for_approval", True)),

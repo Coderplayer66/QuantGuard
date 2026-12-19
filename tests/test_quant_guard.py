@@ -204,26 +204,29 @@ class QuantGuardTests(unittest.TestCase):
         self.assertEqual(d_fat.reason_code, "FAT_FINGER_PRICE_DEVIATION")
 
     def test_07_velocity_breaker_auto_engages_kill_switch_and_allows_escape_hatch(self) -> None:
-        intent = OrderIntent("binance", "BTCUSDT", "BUY", "limit", 400.0, leverage=2, stop_loss_price=96500.0, limit_price=100010.0)
+        # P2 semantic change: per-actor burst quarantines only the runaway actor;
+        # global KILL_SWITCH is reserved for global multi-actor storms.
+        intent = OrderIntent("binance", "BTCUSDT", "BUY", "limit", 400.0, leverage=2, stop_loss_price=96500.0, limit_price=100010.0, actor="agent:claude")
         for i in range(6):
             d = self.fw.evaluate(intent, self.quote, now=self.now + i)
             self.assertEqual(d.action, "ALLOW")
 
-        # 7th order in 60s trips velocity breaker AND engages KILL_SWITCH
+        # 7th order in 60s trips per-actor velocity breaker and quarantines agent:claude
         d7 = self.fw.evaluate(intent, self.quote, now=self.now + 6)
         self.assertEqual(d7.action, "REJECT")
         self.assertEqual(d7.reason_code, "VELOCITY_BREAKER_TRIPPED")
-        self.assertTrue(d7.kill_switch_triggered)
-        self.assertTrue(self.store.get_kill_switch_state()["active"])
+        self.assertFalse(d7.kill_switch_triggered)
+        self.assertFalse(self.store.get_kill_switch_state()["active"])
+        self.assertTrue(self.store.get_actor_quarantine("agent:claude")["active"])
 
-        # Subsequent open order blocked at Lock 0
+        # Subsequent open order from quarantined actor blocked at Lock 0
         d8 = self.fw.evaluate(intent, self.quote, now=self.now + 7)
-        self.assertEqual(d8.reason_code, "KILL_SWITCH_ACTIVE")
+        self.assertEqual(d8.reason_code, "ACTOR_QUARANTINED")
 
-        # Protective reduceOnly exit ALWAYS passes even during KILL_SWITCH + dirty quote
+        # Protective reduceOnly exit ALWAYS passes even during quarantine + dirty quote
         dirty_q = MarketQuote("BTCUSDT", 99995.0, 100005.0, 112000.0, self.now - 99.0)
         d_exit = self.fw.evaluate(
-            OrderIntent("binance", "BTCUSDT", "SELL", "market", 2000.0, reduce_only=True),
+            OrderIntent("binance", "BTCUSDT", "SELL", "market", 2000.0, reduce_only=True, actor="agent:claude"),
             dirty_q, now=self.now + 8,
         )
         self.assertEqual(d_exit.action, "ALLOW_REDUCE_ONLY_ESCAPE")

@@ -598,16 +598,212 @@ class ProposalStore:
                 conn.execute("ROLLBACK")
                 raise
 
-    def count_recent_orders(self, window_sec: float, *, now: float | None = None) -> int:
+    def count_recent_orders(
+        self,
+        window_sec: float,
+        *,
+        now: float | None = None,
+        actor: str | None = None,
+    ) -> int:
+        """Count recent non-reduce_only order attempts, excluding lockout/invalid feedback loops."""
+        ts = now if now is not None else time.time()
+        cutoff = ts - float(window_sec)
+        excluded = (
+            "KILL_SWITCH_ACTIVE",
+            "ACTOR_QUARANTINED",
+            "INVALID_INPUT",
+            "UNAUTHENTICATED",
+        )
+        placeholders = ",".join("?" for _ in excluded)
+        with self._lock:
+            conn = self._get_conn()
+            if actor is not None:
+                row = conn.execute(
+                    f"SELECT COUNT(*) AS cnt FROM decisions "
+                    f"WHERE reduce_only = 0 AND ts >= ? AND actor = ? AND reason_code NOT IN ({placeholders})",
+                    (cutoff, str(actor), *excluded),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    f"SELECT COUNT(*) AS cnt FROM decisions "
+                    f"WHERE reduce_only = 0 AND ts >= ? AND reason_code NOT IN ({placeholders})",
+                    (cutoff, *excluded),
+                ).fetchone()
+            return int(row["cnt"]) if row is not None else 0
+
+    def actor_rolling_notional(
+        self,
+        actor: str,
+        window_sec: float,
+        *,
+        now: float | None = None,
+    ) -> float:
+        """Sum ALLOW (reduce_only=0) notional plus human-APPROVED proposal notional in window."""
         ts = now if now is not None else time.time()
         cutoff = ts - float(window_sec)
         with self._lock:
             conn = self._get_conn()
-            row = conn.execute(
-                "SELECT COUNT(*) AS cnt FROM decisions WHERE reduce_only = 0 AND ts >= ?",
-                (cutoff,),
+            r1 = conn.execute(
+                "SELECT COALESCE(SUM(notional_usd), 0.0) AS s FROM decisions "
+                "WHERE actor = ? AND reduce_only = 0 AND action = 'ALLOW' AND ts >= ?",
+                (str(actor), cutoff),
             ).fetchone()
-            return int(row["cnt"]) if row is not None else 0
+            r2 = conn.execute(
+                "SELECT COALESCE(SUM(notional_usd), 0.0) AS s FROM proposals "
+                "WHERE actor = ? AND status = 'APPROVED' AND decided_at >= ?",
+                (str(actor), cutoff),
+            ).fetchone()
+        return float(r1["s"] if r1 else 0.0) + float(r2["s"] if r2 else 0.0)
+
+    def get_actor_quarantine(self, actor: str) -> dict[str, Any]:
+        key = f"quarantine:{actor}"
+        with self._lock:
+            conn = self._get_conn()
+            row = conn.execute(
+                "SELECT value, updated_at_utc FROM system_state WHERE key = ?",
+                (key,),
+            ).fetchone()
+        if row is None:
+            return {"active": False, "actor": actor, "reason": "", "quarantined_by": "", "updated_at_utc": ""}
+        try:
+            data = json.loads(str(row["value"]))
+        except Exception:
+            return {"active": False, "actor": actor, "reason": "", "quarantined_by": "", "updated_at_utc": ""}
+        return {
+            "active": bool(data.get("active", False)),
+            "actor": actor,
+            "reason": str(data.get("reason", "")),
+            "quarantined_by": str(data.get("quarantined_by", "")),
+            "updated_at_utc": str(row["updated_at_utc"]),
+        }
+
+    def quarantine_actor(
+        self,
+        actor: str,
+        *,
+        reason: str,
+        quarantined_by: str = "system:velocity_breaker",
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        ts = now if now is not None else time.time()
+        ts_utc = _utc_iso(ts)
+        key = f"quarantine:{actor}"
+        value = _canonical_json({"active": True, "reason": reason, "quarantined_by": quarantined_by})
+        with self._lock:
+            conn = self._get_conn()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute(
+                    """
+                    INSERT INTO system_state (key, value, updated_at, updated_at_utc)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET
+                        value = excluded.value,
+                        updated_at = excluded.updated_at,
+                        updated_at_utc = excluded.updated_at_utc
+                    """,
+                    (key, value, ts, ts_utc),
+                )
+                audit = self._append_audit_in_tx(
+                    conn,
+                    event_type="ACTOR_QUARANTINED",
+                    actor=quarantined_by,
+                    payload={"target_actor": actor, "reason": reason},
+                    now=ts,
+                )
+                conn.execute("COMMIT")
+                return {
+                    "active": True,
+                    "actor": actor,
+                    "reason": reason,
+                    "quarantined_by": quarantined_by,
+                    "updated_at_utc": ts_utc,
+                    "audit_hash": audit["entry_hash"],
+                }
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def clear_actor_quarantine(
+        self,
+        actor: str,
+        *,
+        cleared_by: str,
+        totp_code: str | None = None,
+        totp_secret: str | None = None,
+        require_totp: bool = True,
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        ts = now if now is not None else time.time()
+        ts_utc = _utc_iso(ts)
+        if cleared_by.startswith("agent:"):
+            self.append_audit(
+                "ACTOR_QUARANTINE_CLEAR_DENIED",
+                cleared_by,
+                {"target_actor": actor, "reason": "AGENT_CANNOT_CLEAR_QUARANTINE"},
+                now=ts,
+            )
+            return {"ok": False, "error": "AGENT_CANNOT_CLEAR_QUARANTINE"}
+
+        if require_totp and (not totp_secret or not str(totp_secret).strip()):
+            self.append_audit(
+                "ACTOR_QUARANTINE_CLEAR_DENIED",
+                cleared_by,
+                {"target_actor": actor, "reason": "TOTP_NOT_CONFIGURED"},
+                now=ts,
+            )
+            return {"ok": False, "error": "TOTP_NOT_CONFIGURED"}
+
+        key = f"quarantine:{actor}"
+        value = _canonical_json({"active": False, "reason": "", "quarantined_by": cleared_by})
+        with self._lock:
+            conn = self._get_conn()
+            cache_token: tuple[int, str] | None = None
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                if require_totp:
+                    ok_totp, totp_err, cache_token = self._verify_and_consume_totp_in_tx(
+                        conn,
+                        totp_secret=totp_secret,
+                        totp_code=totp_code,
+                        now=ts,
+                    )
+                    if not ok_totp:
+                        self._append_audit_in_tx(
+                            conn,
+                            event_type="ACTOR_QUARANTINE_CLEAR_DENIED",
+                            actor=cleared_by,
+                            payload={"target_actor": actor, "reason": totp_err},
+                            now=ts,
+                        )
+                        conn.execute("COMMIT")
+                        return {"ok": False, "error": totp_err}
+
+                conn.execute(
+                    """
+                    INSERT INTO system_state (key, value, updated_at, updated_at_utc)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET
+                        value = excluded.value,
+                        updated_at = excluded.updated_at,
+                        updated_at_utc = excluded.updated_at_utc
+                    """,
+                    (key, value, ts, ts_utc),
+                )
+                audit = self._append_audit_in_tx(
+                    conn,
+                    event_type="ACTOR_QUARANTINE_CLEARED",
+                    actor=cleared_by,
+                    payload={"target_actor": actor, "cleared_by": cleared_by},
+                    now=ts,
+                )
+                conn.execute("COMMIT")
+                if cache_token is not None:
+                    self._totp_replay_cache.add(cache_token)
+                return {"ok": True, "active": False, "actor": actor, "audit_hash": audit["entry_hash"]}
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
 
     def create_proposal(
         self,

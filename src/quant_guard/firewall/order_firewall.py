@@ -88,6 +88,8 @@ class FirewallDecision:
     proposal_id: str | None = None
     kill_switch_triggered: bool = False
     audit_hash: str | None = None
+    actor_rolling_notional_usd: float = 0.0
+    gross_open_notional_usd: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -99,6 +101,8 @@ class FirewallDecision:
             "proposal_id": self.proposal_id,
             "kill_switch_triggered": self.kill_switch_triggered,
             "audit_hash": self.audit_hash,
+            "actor_rolling_notional_usd": round(self.actor_rolling_notional_usd, 4),
+            "gross_open_notional_usd": round(self.gross_open_notional_usd, 4),
             "locks": [asdict(lk) for lk in self.locks],
         }
 
@@ -305,6 +309,10 @@ class OrderFirewall:
             )
 
         req, quote, acct = validated
+        actor_rolling = self.store.actor_rolling_notional(
+            req.actor, self.policy.actor_rolling_window_sec, now=ts
+        )
+        gross_open_notional = acct.open_notional_usd + (0.0 if req.reduce_only else req.notional_usd)
 
         locks: list[LockResult] = []
         first_failure: LockResult | None = None
@@ -318,9 +326,10 @@ class OrderFirewall:
                 first_failure = lk
 
         # ------------------------------------------------------------------
-        # Lock 0: Global KILL_SWITCH (with mandatory reduceOnly escape hatch)
+        # Lock 0: Global KILL_SWITCH & Per-Actor Quarantine (with reduceOnly escape hatch)
         # ------------------------------------------------------------------
         ks = self.store.get_kill_switch_state()
+        actor_q = self.store.get_actor_quarantine(req.actor)
         if ks["active"]:
             if req.reduce_only:
                 _record_lock(
@@ -340,6 +349,30 @@ class OrderFirewall:
                         status="FAIL",
                         code="KILL_SWITCH_ACTIVE",
                         detail=f"KILL_SWITCH engaged ({ks['reason'] or 'manual'}); all position-increasing orders blocked.",
+                    )
+                )
+        elif actor_q["active"]:
+            if req.reduce_only:
+                _record_lock(
+                    LockResult(
+                        lock_id="L0",
+                        name="Global Kill Switch",
+                        status="PASS",
+                        code="ESCAPE_HATCH_REDUCE_ONLY",
+                        detail=f"Actor '{req.actor}' quarantined, but reduceOnly protective exit is ALWAYS permitted.",
+                    )
+                )
+            else:
+                _record_lock(
+                    LockResult(
+                        lock_id="L0",
+                        name="Global Kill Switch",
+                        status="FAIL",
+                        code="ACTOR_QUARANTINED",
+                        detail=(
+                            f"Actor '{req.actor}' is quarantined ({actor_q['reason'] or 'velocity breaker'}); "
+                            "position-increasing orders blocked."
+                        ),
                     )
                 )
         else:
@@ -419,6 +452,36 @@ class OrderFirewall:
                     detail=(
                         f"Daily PnL {acct.daily_pnl_pct:.2f}% breached "
                         f"-{self.policy.max_daily_loss_pct:.2f}% drawdown breaker."
+                    ),
+                )
+            )
+        elif not req.reduce_only and gross_open_notional > self.policy.max_gross_open_notional_usd:
+            _record_lock(
+                LockResult(
+                    lock_id="L1",
+                    name="Scope & Capital Caps",
+                    status="FAIL",
+                    code="MAX_GROSS_EXPOSURE_EXCEEDED",
+                    detail=(
+                        f"Gross exposure ${gross_open_notional:,.2f} (open ${acct.open_notional_usd:,.2f} + "
+                        f"order ${req.notional_usd:,.2f}) exceeds cap ${self.policy.max_gross_open_notional_usd:,.2f}."
+                    ),
+                )
+            )
+        elif (
+            not req.reduce_only
+            and (actor_rolling + req.notional_usd) > self.policy.actor_rolling_hard_cap_usd
+        ):
+            _record_lock(
+                LockResult(
+                    lock_id="L1",
+                    name="Scope & Capital Caps",
+                    status="FAIL",
+                    code="ACTOR_ROLLING_CAP_EXCEEDED",
+                    detail=(
+                        f"Actor '{req.actor}' rolling notional ${(actor_rolling + req.notional_usd):,.2f} "
+                        f"(prior ${actor_rolling:,.2f} + order ${req.notional_usd:,.2f}) exceeds hard cap "
+                        f"${self.policy.actor_rolling_hard_cap_usd:,.2f}."
                     ),
                 )
             )
@@ -633,18 +696,19 @@ class OrderFirewall:
                 )
             else:
                 mmr = self.policy.default_maint_margin_rate
+                fee_buf = self.policy.liq_fee_slippage_buffer_pct / 100.0
                 req_ratio = self.policy.min_liq_stop_buffer_ratio
                 chosen_lev = None
                 chosen_ratio = 0.0
                 for cand_lev in range(effective_leverage, 0, -1):
-                    liq_dist_pct = max(0.0, (1.0 / cand_lev) - mmr) * 100.0
+                    liq_dist_pct = max(0.0, (1.0 / cand_lev) - mmr - fee_buf) * 100.0
                     ratio = liq_dist_pct / stop_dist_pct
                     if ratio >= req_ratio:
                         chosen_lev = cand_lev
                         chosen_ratio = ratio
                         break
                 if chosen_lev is None:
-                    liq_1x = max(0.0, 1.0 - mmr) * 100.0
+                    liq_1x = max(0.0, 1.0 - mmr - fee_buf) * 100.0
                     _record_lock(
                         LockResult(
                             lock_id="L4",
@@ -760,13 +824,18 @@ class OrderFirewall:
                     )
                 )
             else:
-                recent_orders = self.store.count_recent_orders(self.policy.velocity_window_sec, now=ts)
-                if recent_orders >= self.policy.velocity_max_orders:
+                actor_recent = self.store.count_recent_orders(
+                    self.policy.velocity_window_sec, now=ts, actor=req.actor
+                )
+                global_recent = self.store.count_recent_orders(
+                    self.policy.velocity_window_sec, now=ts, actor=None
+                )
+                if global_recent >= self.policy.velocity_global_max_orders:
                     if record_attempt and self.policy.velocity_auto_kill_on_trip:
                         self.store.engage_kill_switch(
                             reason=(
-                                f"VELOCITY_BREAKER: {recent_orders + 1} orders in "
-                                f"{int(self.policy.velocity_window_sec)}s by {req.actor}"
+                                f"VELOCITY_BREAKER(scope=global): {global_recent + 1} orders in "
+                                f"{int(self.policy.velocity_window_sec)}s (triggered by {req.actor})"
                             ),
                             actor="system:velocity_breaker",
                             now=ts,
@@ -779,9 +848,33 @@ class OrderFirewall:
                             status="FAIL",
                             code="VELOCITY_BREAKER_TRIPPED",
                             detail=(
-                                f"Runaway order loop: {recent_orders} recent orders >= cap "
+                                f"scope=global runaway order storm: {global_recent} recent orders >= cap "
+                                f"{self.policy.velocity_global_max_orders}/{int(self.policy.velocity_window_sec)}s. "
+                                "Global KILL_SWITCH auto-engaged."
+                            ),
+                        )
+                    )
+                elif actor_recent >= self.policy.velocity_max_orders:
+                    if record_attempt and self.policy.velocity_auto_kill_on_trip:
+                        self.store.quarantine_actor(
+                            req.actor,
+                            reason=(
+                                f"VELOCITY_BREAKER(scope=actor): {actor_recent + 1} orders in "
+                                f"{int(self.policy.velocity_window_sec)}s"
+                            ),
+                            quarantined_by="system:velocity_breaker",
+                            now=ts,
+                        )
+                    _record_lock(
+                        LockResult(
+                            lock_id="L6",
+                            name="Velocity & Fat-Finger",
+                            status="FAIL",
+                            code="VELOCITY_BREAKER_TRIPPED",
+                            detail=(
+                                f"scope=actor runaway loop for '{req.actor}': {actor_recent} recent orders >= cap "
                                 f"{self.policy.velocity_max_orders}/{int(self.policy.velocity_window_sec)}s. "
-                                f"KILL_SWITCH auto-engaged."
+                                "Actor quarantined (other agents unaffected)."
                             ),
                         )
                     )
@@ -793,7 +886,8 @@ class OrderFirewall:
                             status="PASS",
                             code="VELOCITY_AND_PRICE_OK",
                             detail=(
-                                f"Window count {recent_orders}/{self.policy.velocity_max_orders} in "
+                                f"Actor window {actor_recent}/{self.policy.velocity_max_orders}, "
+                                f"global {global_recent}/{self.policy.velocity_global_max_orders} in "
                                 f"{int(self.policy.velocity_window_sec)}s; price within bounds."
                             ),
                         )
@@ -836,6 +930,23 @@ class OrderFirewall:
                     ),
                 )
             )
+        elif (
+            req.actor.startswith("agent:")
+            and (actor_rolling + req.notional_usd) > self.policy.actor_rolling_hitl_threshold_usd
+        ):
+            _record_lock(
+                LockResult(
+                    lock_id="L7",
+                    name="HITL Approval Gate",
+                    status="HOLD",
+                    code="HITL_ROLLING_NOTIONAL_REQUIRED",
+                    detail=(
+                        f"Actor '{req.actor}' rolling notional ${(actor_rolling + req.notional_usd):,.2f} "
+                        f"(prior ${actor_rolling:,.2f} + order ${req.notional_usd:,.2f}) exceeds rolling HITL threshold "
+                        f"${self.policy.actor_rolling_hitl_threshold_usd:,.2f}; queued for human TOTP approval."
+                    ),
+                )
+            )
         else:
             _record_lock(
                 LockResult(
@@ -853,18 +964,22 @@ class OrderFirewall:
         # ------------------------------------------------------------------
         # Final Action Resolution + Transactional Audit Logging
         # ------------------------------------------------------------------
+        hold_lock = next((lk for lk in locks if lk.status == "HOLD"), None)
         if first_failure is not None:
             action = "REJECT"
             reason_code = first_failure.code
             message = first_failure.detail
-        elif any(lk.status == "HOLD" for lk in locks):
+        elif hold_lock is not None:
             action = "HOLD_FOR_HUMAN_APPROVAL"
-            reason_code = "HITL_APPROVAL_REQUIRED"
-            message = locks[-1].detail
-        elif req.reduce_only and ks["active"]:
+            reason_code = hold_lock.code
+            message = hold_lock.detail
+        elif req.reduce_only and (ks["active"] or actor_q["active"]):
             action = "ALLOW_REDUCE_ONLY_ESCAPE"
             reason_code = "ESCAPE_HATCH_REDUCE_ONLY"
-            message = "Protective reduceOnly exit permitted through active KILL_SWITCH."
+            if ks["active"]:
+                message = "Protective reduceOnly exit permitted through active KILL_SWITCH."
+            else:
+                message = f"Protective reduceOnly exit permitted for quarantined actor '{req.actor}'."
         else:
             action = "ALLOW"
             reason_code = "ALL_LOCKS_PASSED"
@@ -888,6 +1003,8 @@ class OrderFirewall:
             proposal_id=None,
             kill_switch_triggered=kill_switch_triggered,
             audit_hash=None,
+            actor_rolling_notional_usd=actor_rolling,
+            gross_open_notional_usd=gross_open_notional,
         )
 
         audit_hash: str | None = None
@@ -934,4 +1051,6 @@ class OrderFirewall:
             proposal_id=proposal_id,
             kill_switch_triggered=kill_switch_triggered,
             audit_hash=audit_hash,
+            actor_rolling_notional_usd=actor_rolling,
+            gross_open_notional_usd=gross_open_notional,
         )

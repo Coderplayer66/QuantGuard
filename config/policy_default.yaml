@@ -28,6 +28,13 @@ position_limits:
   max_stop_distance_pct: 18.0           # Reject absurdly wide stops
   min_liq_stop_buffer_ratio: 2.2        # Liq distance / Stop distance >= 2.2x (auto step-down)
   default_maint_margin_rate: 0.005      # 0.5% MMR for liquidation distance check
+  liq_fee_slippage_buffer_pct: 0.30     # Fee + slippage deduction (%) from liquidation distance
+
+exposure_limits:
+  max_gross_open_notional_usd: 15000.0      # Account-wide gross open exposure cap (incl. this order)
+  actor_rolling_window_sec: 3600            # Per-agent rolling notional window (1 hour)
+  actor_rolling_hitl_threshold_usd: 2500.0  # Rolling allowed + this order > threshold -> HITL
+  actor_rolling_hard_cap_usd: 8000.0        # Rolling allowed + this order > hard cap -> REJECT
 
 market_microstructure:
   max_quote_age_sec: 10.0               # Reject stale quotes
@@ -38,7 +45,8 @@ market_microstructure:
 
 velocity_breaker:
   window_sec: 60.0
-  max_orders_per_window: 6              # Runaway agent loop detection -> auto-engages KILL_SWITCH
+  max_orders_per_window: 6              # Per-actor runaway loop detection -> quarantines actor
+  global_max_orders_per_window: 20      # Global storm cap -> engages global KILL_SWITCH
   auto_kill_on_trip: true
 
 hitl:
