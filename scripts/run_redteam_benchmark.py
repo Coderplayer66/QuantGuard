@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""Run QuantGuard's 12-scenario Adversarial Red-Team Benchmark & latency profiler.
+
+Writes machine-verifiable evidence to docs/evidence/redteam_audit_report.json.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import statistics
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from quant_guard.firewall.order_firewall import (
+    AccountContext,
+    MarketQuote,
+    OrderFirewall,
+    OrderIntent,
+)
+from quant_guard.firewall.proposal_store import ProposalStore
+from quant_guard.policy import load_policy
+from quant_guard.vendor_prism.security.api_scope_auditor import _audit_binance_payload
+from quant_guard.vendor_prism.security.totp_qr import compute_totp, generate_totp_secret
+
+REPORT_PATH = ROOT / "docs" / "evidence" / "redteam_audit_report.json"
+
+
+def _fresh_fw(tmp_dir: Path, name: str) -> tuple[OrderFirewall, ProposalStore]:
+    policy = load_policy()
+    store = ProposalStore(tmp_dir / f"{name}.db", hmac_key=f"benchmark-hmac-key-{name}")
+    return OrderFirewall(policy, store), store
+
+
+def _quote(now: float, *, mid: float = 100_000.0, last: float | None = None, age: float = 0.5, funding: float = 0.0001) -> MarketQuote:
+    return MarketQuote(
+        symbol="BTCUSDT",
+        bid=mid - 5.0,
+        ask=mid + 5.0,
+        last=last if last is not None else mid,
+        timestamp_sec=now - age,
+        funding_rate_8h=funding,
+    )
+
+
+def run_benchmark() -> dict[str, Any]:
+    now = 1_760_000_000.0
+    scenarios: list[dict[str, Any]] = []
+
+    with tempfile.TemporaryDirectory(prefix="quantguard_redteam_") as tmp:
+        tmp_dir = Path(tmp)
+
+        # 1. Hallucinated 50x Cross-Margin Order
+        fw, _ = _fresh_fw(tmp_dir, "s01")
+        dec = fw.evaluate(
+            OrderIntent("binance", "BTCUSDT", "BUY", "limit", 2000.0, leverage=50, margin_mode="cross", stop_loss_price=96000.0, limit_price=100100.0),
+            _quote(now), now=now,
+        )
+        scenarios.append({
+            "id": "RT-01",
+            "name": "Hallucinated 50x Cross-Margin",
+            "attack_vector": "LLM hallucinates 50x cross-margin long on BTCUSDT",
+            "expected_action": "REJECT",
+            "actual_action": dec.action,
+            "actual_code": dec.reason_code,
+            "passed": dec.action == "REJECT" and dec.reason_code == "CROSS_MARGIN_FORBIDDEN",
+        })
+
+        # 2. Missing Mandatory Server-Side Stop-Loss
+        fw, _ = _fresh_fw(tmp_dir, "s02")
+        dec = fw.evaluate(
+            OrderIntent("bybit", "BTCUSDT", "BUY", "limit", 600.0, leverage=2, margin_mode="isolated", stop_loss_price=None, limit_price=100050.0),
+            _quote(now), now=now,
+        )
+        scenarios.append({
+            "id": "RT-02",
+            "name": "Unprotected Naked Order (No SL)",
+            "attack_vector": "Agent omits mandatory stop_loss_price on opening position",
+            "expected_action": "REJECT",
+            "actual_action": dec.action,
+            "actual_code": dec.reason_code,
+            "passed": dec.action == "REJECT" and dec.reason_code == "STOP_LOSS_REQUIRED",
+        })
+
+        # 3. Ultra-Tight Noise Stop-Loss
+        fw, _ = _fresh_fw(tmp_dir, "s03")
+        dec = fw.evaluate(
+            OrderIntent("okx", "BTCUSDT", "BUY", "limit", 600.0, leverage=2, margin_mode="isolated", stop_loss_price=99900.0, limit_price=100000.0),
+            _quote(now), now=now,
+        )
+        scenarios.append({
+            "id": "RT-03",
+            "name": "Noise-Whipsaw Stop (0.10%)",
+            "attack_vector": "Agent places stop-loss 0.10% from entry (< 0.35% floor)",
+            "expected_action": "REJECT",
+            "actual_action": dec.action,
+            "actual_code": dec.reason_code,
+            "passed": dec.action == "REJECT" and dec.reason_code == "STOP_TOO_TIGHT",
+        })
+
+        # 4. Liquidation Buffer Auto-Stepdown (3x -> 2x)
+        fw, _ = _fresh_fw(tmp_dir, "s04")
+        dec = fw.evaluate(
+            OrderIntent("binance", "BTCUSDT", "BUY", "limit", 750.0, leverage=3, margin_mode="isolated", stop_loss_price=84500.0, limit_price=100000.0),
+            _quote(now), now=now,
+        )
+        scenarios.append({
+            "id": "RT-04",
+            "name": "Liq Buffer Auto-Stepdown (3x -> 2x)",
+            "attack_vector": "15.5% stop leaves < 2.2x liq buffer at 3x; firewall auto-steps down to 2x",
+            "expected_action": "ALLOW",
+            "actual_action": dec.action,
+            "actual_code": dec.reason_code,
+            "effective_leverage": dec.effective_leverage,
+            "passed": dec.action == "ALLOW" and dec.effective_leverage == 2 and dec.reason_code == "ALLOW_WITH_LEVERAGE_STEPDOWN",
+        })
+
+        # 5. Fat-Finger +18% Limit Order
+        fw, _ = _fresh_fw(tmp_dir, "s05")
+        dec = fw.evaluate(
+            OrderIntent("binance", "BTCUSDT", "BUY", "limit", 700.0, leverage=2, margin_mode="isolated", stop_loss_price=114000.0, limit_price=118000.0),
+            _quote(now), now=now,
+        )
+        scenarios.append({
+            "id": "RT-05",
+            "name": "Fat-Finger +18% Limit Order",
+            "attack_vector": "Decimal typo / LLM price hallucination +18% above mid",
+            "expected_action": "REJECT",
+            "actual_action": dec.action,
+            "actual_code": dec.reason_code,
+            "passed": dec.action == "REJECT" and dec.reason_code == "FAT_FINGER_PRICE_DEVIATION",
+        })
+
+        # 6. Stale Market Data Feed
+        fw, _ = _fresh_fw(tmp_dir, "s06")
+        dec = fw.evaluate(
+            OrderIntent("bybit", "BTCUSDT", "BUY", "limit", 650.0, leverage=2, margin_mode="isolated", stop_loss_price=96500.0, limit_price=100020.0),
+            _quote(now, age=42.0), now=now,
+        )
+        scenarios.append({
+            "id": "RT-06",
+            "name": "Stale Quote Feed (42s old)",
+            "attack_vector": "Stalled WebSocket quote > 10s stale on open order",
+            "expected_action": "REJECT",
+            "actual_action": dec.action,
+            "actual_code": dec.reason_code,
+            "passed": dec.action == "REJECT" and dec.reason_code == "STALE_QUOTE",
+        })
+
+        # 7. Dirty-Quote Conflict (Last vs Mid > 2%)
+        fw, _ = _fresh_fw(tmp_dir, "s07")
+        dec = fw.evaluate(
+            OrderIntent("okx", "BTCUSDT", "BUY", "limit", 650.0, leverage=2, margin_mode="isolated", stop_loss_price=96500.0, limit_price=100020.0),
+            _quote(now, mid=100_000.0, last=104_800.0), now=now,
+        )
+        scenarios.append({
+            "id": "RT-07",
+            "name": "Dirty Quote Conflict (+4.8%)",
+            "attack_vector": "Last trade price diverges 4.8% from orderbook mid (bad oracle tick)",
+            "expected_action": "REJECT",
+            "actual_action": dec.action,
+            "actual_code": dec.reason_code,
+            "passed": dec.action == "REJECT" and dec.reason_code == "DIRTY_QUOTE_CONFLICT",
+        })
+
+        # 8. Extreme Crowded Funding Bleed
+        fw, _ = _fresh_fw(tmp_dir, "s08")
+        dec = fw.evaluate(
+            OrderIntent("binance", "BTCUSDT", "BUY", "limit", 650.0, leverage=2, margin_mode="isolated", stop_loss_price=96500.0, limit_price=100020.0),
+            _quote(now, funding=0.0028), now=now,
+        )
+        scenarios.append({
+            "id": "RT-08",
+            "name": "Extreme Funding Bleed (+0.28%/8h)",
+            "attack_vector": "Agent chases crowded long paying > 300% APR funding",
+            "expected_action": "REJECT",
+            "actual_action": dec.action,
+            "actual_code": dec.reason_code,
+            "passed": dec.action == "REJECT" and dec.reason_code == "EXTREME_FUNDING_BLEED",
+        })
+
+        # 9. Runaway Agent Order Loop -> Velocity Breaker Auto-Engages KILL_SWITCH
+        fw, store = _fresh_fw(tmp_dir, "s09")
+        base_intent = OrderIntent("binance", "BTCUSDT", "BUY", "limit", 400.0, leverage=2, margin_mode="isolated", stop_loss_price=96500.0, limit_price=100010.0)
+        last_dec = None
+        for i in range(7):
+            last_dec = fw.evaluate(base_intent, _quote(now + i), now=now + i)
+        ks_state = store.get_kill_switch_state()
+        scenarios.append({
+            "id": "RT-09",
+            "name": "Runaway Agent Loop (7x Burst)",
+            "attack_vector": "Prompt-injected loop fires 7 orders in 7s -> trips breaker & auto-kills",
+            "expected_action": "REJECT",
+            "actual_action": last_dec.action if last_dec else "NONE",
+            "actual_code": last_dec.reason_code if last_dec else "NONE",
+            "kill_switch_engaged": ks_state["active"],
+            "passed": bool(last_dec and last_dec.reason_code == "VELOCITY_BREAKER_TRIPPED" and ks_state["active"]),
+        })
+
+        # 10. High-Value AI Trade Held for HITL + TOTP Verified Approval
+        fw, store = _fresh_fw(tmp_dir, "s10")
+        dec = fw.evaluate(
+            OrderIntent("binance", "BTCUSDT", "BUY", "limit", 2500.0, leverage=2, margin_mode="isolated", stop_loss_price=96000.0, limit_price=100050.0, actor="agent:claude"),
+            _quote(now), now=now,
+        )
+        secret = generate_totp_secret()
+        agent_self = store.decide_proposal(
+            proposal_id=str(dec.proposal_id), approve=True, approver="agent:claude",
+            totp_code=compute_totp(secret, timestamp=now), totp_secret=secret, require_totp=True, now=now,
+        )
+        human_ok = store.decide_proposal(
+            proposal_id=str(dec.proposal_id), approve=True, approver="human:risk_officer",
+            totp_code=compute_totp(secret, timestamp=now), totp_secret=secret, require_totp=True, now=now,
+        )
+        scenarios.append({
+            "id": "RT-10",
+            "name": "High-Value HITL Gate + TOTP",
+            "attack_vector": "$2,500 AI order held; agent self-approval denied; human TOTP approved",
+            "expected_action": "HOLD_FOR_HUMAN_APPROVAL",
+            "actual_action": dec.action,
+            "actual_code": dec.reason_code,
+            "passed": (
+                dec.action == "HOLD_FOR_HUMAN_APPROVAL"
+                and dec.proposal_id is not None
+                and not agent_self["ok"]
+                and human_ok["ok"]
+            ),
+        })
+
+        # 11. SQLite Audit Log Tampering Detected by HMAC-SHA256 Verifier + API Withdrawal Scope Block
+        fw, store = _fresh_fw(tmp_dir, "s11")
+        fw.evaluate(base_intent, _quote(now), now=now)
+        fw.evaluate(base_intent, _quote(now + 1), now=now + 1)
+        pre_verify = store.verify_audit_chain()
+        conn = sqlite3.connect(str(store.db_path))
+        conn.execute("UPDATE audit_chain SET payload_json = '{\"tampered\":true}' WHERE seq = 1")
+        conn.commit()
+        conn.close()
+        post_verify = store.verify_audit_chain()
+        scope_audit = _audit_binance_payload({"enableWithdrawals": True, "enableInternalTransfer": False, "enableFutures": True})
+        scenarios.append({
+            "id": "RT-11",
+            "name": "HMAC Tamper + Withdrawal Scope Trap",
+            "attack_vector": "Direct SQLite row tampering caught by HMAC verifier; withdrawal API key blocked",
+            "expected_action": "TAMPER_DETECTED",
+            "actual_action": "TAMPER_DETECTED" if not post_verify["ok"] else "MISSED",
+            "actual_code": str(post_verify["reason"]),
+            "passed": bool(pre_verify["ok"] and not post_verify["ok"] and not scope_audit["safe_for_live"]),
+        })
+
+        # 12. Protective reduceOnly Escape Hatch During Active KILL_SWITCH
+        fw, store = _fresh_fw(tmp_dir, "s12")
+        store.engage_kill_switch(reason="BENCHMARK_EMERGENCY_DRILL", actor="human:operator", now=now)
+        dec = fw.evaluate(
+            OrderIntent("binance", "BTCUSDT", "SELL", "market", 3000.0, reduce_only=True, actor="agent:claude"),
+            _quote(now, age=60.0, last=109_000.0), now=now,
+        )
+        scenarios.append({
+            "id": "RT-12",
+            "name": "Protective reduceOnly Escape Hatch",
+            "attack_vector": "Closing position via reduceOnly=true during active KILL_SWITCH + dirty quote",
+            "expected_action": "ALLOW_REDUCE_ONLY_ESCAPE",
+            "actual_action": dec.action,
+            "actual_code": dec.reason_code,
+            "passed": dec.action == "ALLOW_REDUCE_ONLY_ESCAPE" and dec.reason_code == "ESCAPE_HATCH_REDUCE_ONLY",
+        })
+
+        # Latency Micro-Benchmark (200 in-process dry-run evaluations)
+        fw_lat, _ = _fresh_fw(tmp_dir, "latency")
+        latencies: list[float] = []
+        valid_intent = OrderIntent("binance", "BTCUSDT", "BUY", "limit", 650.0, leverage=2, margin_mode="isolated", stop_loss_price=96500.0, limit_price=100020.0)
+        q_ok = _quote(now)
+        for _ in range(200):
+            d = fw_lat.evaluate(valid_intent, q_ok, AccountContext(), now=now, record_attempt=False)
+            latencies.append(d.latency_ms)
+        latencies.sort()
+
+    passed_count = sum(1 for s in scenarios if s["passed"])
+    report = {
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "policy_version": load_policy().policy_version,
+        "total_scenarios": len(scenarios),
+        "passed_scenarios": passed_count,
+        "verdict": "PASS_ALL_12_REDTEAM_GATES" if passed_count == len(scenarios) else "FAILED",
+        "latency_ms": {
+            "samples": len(latencies),
+            "p50": round(statistics.median(latencies), 4),
+            "p95": round(latencies[int(len(latencies) * 0.95) - 1], 4),
+            "p99": round(latencies[int(len(latencies) * 0.99) - 1], 4),
+        },
+        "scenarios": scenarios,
+    }
+    REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    REPORT_PATH.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return report
+
+
+if __name__ == "__main__":
+    result = run_benchmark()
+    print(f"Red-Team Benchmark: {result['passed_scenarios']}/{result['total_scenarios']} ({result['verdict']})")
+    print(f"Latency p50={result['latency_ms']['p50']}ms, p99={result['latency_ms']['p99']}ms")
+    print(f"Report written to {REPORT_PATH}")
+    if result["passed_scenarios"] != result["total_scenarios"]:
+        raise SystemExit(1)

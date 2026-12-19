@@ -1,0 +1,16 @@
+services:
+  quant-guard-gateway:
+    build: .
+    container_name: quant-guard-gateway
+    restart: unless-stopped
+    ports:
+      # Loopback-only binding by default — never expose an unauthenticated trading firewall to 0.0.0.0
+      - "127.0.0.1:8790:8790"
+    environment:
+      - QUANT_GUARD_READ_ONLY=0
+    volumes:
+      - ./config:/app/config:ro
+      - quant_guard_runtime:/app/.runtime
+
+volumes:
+  quant_guard_runtime:

@@ -1,0 +1,778 @@
+"""SQLite WAL Transactional Store + Keyed HMAC-SHA256 Tamper-Evident Audit Chain.
+
+Provides:
+- Atomic HITL trade proposal lifecycle (PENDING -> APPROVED | REJECTED | EXPIRED)
+- RFC 6238 TOTP verification for human approvals and kill-switch reset
+- Keyed SHA-256 + HMAC-SHA256 tamper-evident audit chain with full verification
+- Sliding-window order velocity tracking for runaway agent loop detection
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sqlite3
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from quant_guard.vendor_prism.security.totp_qr import verify_totp
+
+GENESIS_HASH = "0" * 64
+
+
+def _utc_iso(ts: float | None = None) -> str:
+    dt = datetime.fromtimestamp(ts if ts is not None else time.time(), tz=timezone.utc)
+    return dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _canonical_json(obj: Any) -> str:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+
+
+class ProposalStore:
+    """Thread-safe SQLite WAL store for QuantGuard HITL proposals, decisions, and HMAC audit chain."""
+
+    def __init__(self, db_path: str | Path, *, hmac_key: bytes | str | None = None) -> None:
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        if hmac_key is None:
+            env_key = os.environ.get("QUANT_GUARD_HMAC_KEY", "").strip()
+            if env_key:
+                self._hmac_key = env_key.encode("utf-8")
+            else:
+                self._hmac_key = self._load_or_create_key(self.db_path.with_suffix(".hmac.key"))
+        elif isinstance(hmac_key, str):
+            self._hmac_key = hmac_key.encode("utf-8")
+        else:
+            self._hmac_key = bytes(hmac_key)
+
+        self._lock = threading.RLock()
+        self._totp_replay_cache: set[tuple[int, str]] = set()
+        self._conn = self._open_connection()
+        self._init_schema()
+
+    def _open_connection(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(
+            str(self.db_path),
+            timeout=15.0,
+            isolation_level=None,
+            check_same_thread=False,
+        )
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA foreign_keys=ON;")
+        return conn
+
+    def close(self) -> None:
+        with self._lock:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None
+
+    def _get_conn(self) -> sqlite3.Connection:
+        if self._conn is None:
+            self._conn = self._open_connection()
+        return self._conn
+
+    @staticmethod
+    def _load_or_create_key(key_path: Path) -> bytes:
+        if key_path.exists():
+            raw = key_path.read_bytes().strip()
+            if raw:
+                return raw
+        generated = secrets.token_hex(32).encode("utf-8")
+        key_path.write_bytes(generated)
+        try:
+            os.chmod(key_path, 0o600)
+        except OSError:
+            pass
+        return generated
+
+    def _init_schema(self) -> None:
+        with self._lock:
+            conn = self._get_conn()
+            conn.executescript(
+                    """
+                    CREATE TABLE IF NOT EXISTS audit_chain (
+                        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                        ts_utc TEXT NOT NULL,
+                        event_type TEXT NOT NULL,
+                        actor TEXT NOT NULL,
+                        payload_json TEXT NOT NULL,
+                        prev_hash TEXT NOT NULL,
+                        entry_hash TEXT NOT NULL,
+                        entry_hmac TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS proposals (
+                        proposal_id TEXT PRIMARY KEY,
+                        created_at REAL NOT NULL,
+                        created_at_utc TEXT NOT NULL,
+                        expires_at REAL NOT NULL,
+                        expires_at_utc TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        actor TEXT NOT NULL,
+                        venue TEXT NOT NULL,
+                        symbol TEXT NOT NULL,
+                        side TEXT NOT NULL,
+                        notional_usd REAL NOT NULL,
+                        leverage INTEGER NOT NULL,
+                        effective_leverage INTEGER NOT NULL,
+                        stop_loss_price REAL,
+                        intent_json TEXT NOT NULL,
+                        decision_json TEXT NOT NULL,
+                        decided_at REAL,
+                        decided_at_utc TEXT,
+                        decided_by TEXT,
+                        decision_note TEXT
+                    );
+
+                    CREATE TABLE IF NOT EXISTS decisions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        ts REAL NOT NULL,
+                        ts_utc TEXT NOT NULL,
+                        actor TEXT NOT NULL,
+                        venue TEXT NOT NULL,
+                        symbol TEXT NOT NULL,
+                        side TEXT NOT NULL,
+                        reduce_only INTEGER NOT NULL,
+                        notional_usd REAL NOT NULL,
+                        action TEXT NOT NULL,
+                        reason_code TEXT NOT NULL,
+                        latency_ms REAL NOT NULL,
+                        decision_json TEXT NOT NULL
+                    );
+
+                    CREATE INDEX IF NOT EXISTS idx_decisions_ts ON decisions(ts);
+                    CREATE INDEX IF NOT EXISTS idx_proposals_status ON proposals(status);
+
+                    CREATE TABLE IF NOT EXISTS system_state (
+                        key TEXT PRIMARY KEY,
+                        value TEXT NOT NULL,
+                        updated_at REAL NOT NULL,
+                        updated_at_utc TEXT NOT NULL
+                    );
+                    """
+                )
+
+    def _compute_entry_hashes(
+        self,
+        *,
+        seq: int,
+        ts_utc: str,
+        event_type: str,
+        actor: str,
+        payload_json: str,
+        prev_hash: str,
+    ) -> tuple[str, str]:
+        preimage = f"{seq}|{ts_utc}|{event_type}|{actor}|{payload_json}|{prev_hash}".encode("utf-8")
+        entry_hash = hashlib.sha256(preimage).hexdigest()
+        entry_hmac = hmac.new(self._hmac_key, entry_hash.encode("utf-8"), hashlib.sha256).hexdigest()
+        return entry_hash, entry_hmac
+
+    def _append_audit_in_tx(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        event_type: str,
+        actor: str,
+        payload: dict[str, Any],
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        ts_utc = _utc_iso(now)
+        payload_json = _canonical_json(payload)
+        row = conn.execute("SELECT seq, entry_hash FROM audit_chain ORDER BY seq DESC LIMIT 1").fetchone()
+        next_seq = (int(row["seq"]) + 1) if row is not None else 1
+        prev_hash = str(row["entry_hash"]) if row is not None else GENESIS_HASH
+        entry_hash, entry_hmac = self._compute_entry_hashes(
+            seq=next_seq,
+            ts_utc=ts_utc,
+            event_type=event_type,
+            actor=actor,
+            payload_json=payload_json,
+            prev_hash=prev_hash,
+        )
+        conn.execute(
+            """
+            INSERT INTO audit_chain (seq, ts_utc, event_type, actor, payload_json, prev_hash, entry_hash, entry_hmac)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (next_seq, ts_utc, event_type, actor, payload_json, prev_hash, entry_hash, entry_hmac),
+        )
+        return {
+            "seq": next_seq,
+            "ts_utc": ts_utc,
+            "event_type": event_type,
+            "actor": actor,
+            "prev_hash": prev_hash,
+            "entry_hash": entry_hash,
+            "entry_hmac": entry_hmac,
+        }
+
+    def append_audit(
+        self,
+        event_type: str,
+        actor: str,
+        payload: dict[str, Any],
+        *,
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            conn = self._get_conn()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                res = self._append_audit_in_tx(
+                    conn,
+                    event_type=event_type,
+                    actor=actor,
+                    payload=payload,
+                    now=now,
+                )
+                conn.execute("COMMIT")
+                return res
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def verify_audit_chain(self) -> dict[str, Any]:
+        """Verify every link in the SHA-256 + HMAC-SHA256 audit chain."""
+        with self._lock:
+            conn = self._get_conn()
+            rows = conn.execute(
+                "SELECT seq, ts_utc, event_type, actor, payload_json, prev_hash, entry_hash, entry_hmac "
+                "FROM audit_chain ORDER BY seq ASC"
+            ).fetchall()
+
+        expected_seq = 1
+        expected_prev = GENESIS_HASH
+        head_hash = GENESIS_HASH
+
+        for row in rows:
+            seq = int(row["seq"])
+            if seq != expected_seq:
+                return {
+                    "ok": False,
+                    "total_entries": len(rows),
+                    "head_hash": head_hash,
+                    "broken_seq": seq,
+                    "reason": f"SEQUENCE_GAP: expected seq {expected_seq}, found {seq}",
+                }
+            if str(row["prev_hash"]) != expected_prev:
+                return {
+                    "ok": False,
+                    "total_entries": len(rows),
+                    "head_hash": head_hash,
+                    "broken_seq": seq,
+                    "reason": "PREV_HASH_MISMATCH",
+                }
+            calc_hash, calc_hmac = self._compute_entry_hashes(
+                seq=seq,
+                ts_utc=str(row["ts_utc"]),
+                event_type=str(row["event_type"]),
+                actor=str(row["actor"]),
+                payload_json=str(row["payload_json"]),
+                prev_hash=str(row["prev_hash"]),
+            )
+            if not hmac.compare_digest(calc_hash, str(row["entry_hash"])):
+                return {
+                    "ok": False,
+                    "total_entries": len(rows),
+                    "head_hash": head_hash,
+                    "broken_seq": seq,
+                    "reason": "ENTRY_HASH_TAMPERED",
+                }
+            if not hmac.compare_digest(calc_hmac, str(row["entry_hmac"])):
+                return {
+                    "ok": False,
+                    "total_entries": len(rows),
+                    "head_hash": head_hash,
+                    "broken_seq": seq,
+                    "reason": "HMAC_SIGNATURE_INVALID",
+                }
+            expected_prev = calc_hash
+            head_hash = calc_hash
+            expected_seq += 1
+
+        return {
+            "ok": True,
+            "total_entries": len(rows),
+            "head_hash": head_hash,
+            "broken_seq": None,
+            "reason": "VERIFIED",
+        }
+
+    def get_kill_switch_state(self) -> dict[str, Any]:
+        with self._lock:
+            conn = self._get_conn()
+            rows = conn.execute(
+                "SELECT key, value, updated_at_utc FROM system_state "
+                "WHERE key IN ('kill_switch', 'kill_reason', 'kill_actor')"
+            ).fetchall()
+        state = {str(r["key"]): str(r["value"]) for r in rows}
+        updated = {str(r["key"]): str(r["updated_at_utc"]) for r in rows}
+        return {
+            "active": state.get("kill_switch", "0") == "1",
+            "reason": state.get("kill_reason", ""),
+            "actor": state.get("kill_actor", ""),
+            "updated_at_utc": updated.get("kill_switch", ""),
+        }
+
+    def engage_kill_switch(self, *, reason: str, actor: str, now: float | None = None) -> dict[str, Any]:
+        ts = now if now is not None else time.time()
+        ts_utc = _utc_iso(ts)
+        with self._lock:
+            conn = self._get_conn()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                for key, value in (
+                    ("kill_switch", "1"),
+                    ("kill_reason", str(reason)),
+                    ("kill_actor", str(actor)),
+                ):
+                    conn.execute(
+                        """
+                        INSERT INTO system_state (key, value, updated_at, updated_at_utc)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(key) DO UPDATE SET
+                            value = excluded.value,
+                            updated_at = excluded.updated_at,
+                            updated_at_utc = excluded.updated_at_utc
+                        """,
+                        (key, value, ts, ts_utc),
+                    )
+                audit = self._append_audit_in_tx(
+                    conn,
+                    event_type="KILL_SWITCH_ENGAGED",
+                    actor=actor,
+                    payload={"reason": reason},
+                    now=ts,
+                )
+                conn.execute("COMMIT")
+                return {
+                    "active": True,
+                    "reason": reason,
+                    "actor": actor,
+                    "updated_at_utc": ts_utc,
+                    "audit_hash": audit["entry_hash"],
+                }
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def clear_kill_switch(
+        self,
+        *,
+        actor: str,
+        totp_code: str | None = None,
+        totp_secret: str | None = None,
+        require_totp: bool = True,
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        if actor.startswith("agent:"):
+            self.append_audit(
+                "KILL_SWITCH_CLEAR_DENIED",
+                actor,
+                {"reason": "AGENT_CANNOT_CLEAR_KILL_SWITCH"},
+                now=now,
+            )
+            return {"ok": False, "error": "AGENT_CANNOT_CLEAR_KILL_SWITCH"}
+
+        if require_totp:
+            ok_totp = False
+            if totp_secret and totp_code:
+                ok_totp, _ = verify_totp(
+                    totp_secret,
+                    str(totp_code).strip(),
+                    timestamp=now,
+                    replay_cache=self._totp_replay_cache,
+                )
+            if not ok_totp:
+                self.append_audit(
+                    "KILL_SWITCH_CLEAR_DENIED",
+                    actor,
+                    {"reason": "INVALID_TOTP"},
+                    now=now,
+                )
+                return {"ok": False, "error": "INVALID_TOTP"}
+
+        ts = now if now is not None else time.time()
+        ts_utc = _utc_iso(ts)
+        with self._lock:
+            conn = self._get_conn()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                for key, value in (
+                    ("kill_switch", "0"),
+                    ("kill_reason", ""),
+                    ("kill_actor", str(actor)),
+                ):
+                    conn.execute(
+                        """
+                        INSERT INTO system_state (key, value, updated_at, updated_at_utc)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(key) DO UPDATE SET
+                            value = excluded.value,
+                            updated_at = excluded.updated_at,
+                            updated_at_utc = excluded.updated_at_utc
+                        """,
+                        (key, value, ts, ts_utc),
+                    )
+                audit = self._append_audit_in_tx(
+                    conn,
+                    event_type="KILL_SWITCH_CLEARED",
+                    actor=actor,
+                    payload={"cleared_by": actor},
+                    now=ts,
+                )
+                conn.execute("COMMIT")
+                return {"ok": True, "active": False, "audit_hash": audit["entry_hash"]}
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def record_decision(
+        self,
+        *,
+        actor: str,
+        venue: str,
+        symbol: str,
+        side: str,
+        reduce_only: bool,
+        notional_usd: float,
+        action: str,
+        reason_code: str,
+        latency_ms: float,
+        decision_dict: dict[str, Any],
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        ts = now if now is not None else time.time()
+        ts_utc = _utc_iso(ts)
+        with self._lock:
+            conn = self._get_conn()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute(
+                    """
+                    INSERT INTO decisions (
+                        ts, ts_utc, actor, venue, symbol, side, reduce_only,
+                        notional_usd, action, reason_code, latency_ms, decision_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        ts,
+                        ts_utc,
+                        actor,
+                        venue,
+                        symbol,
+                        side,
+                        1 if reduce_only else 0,
+                        float(notional_usd),
+                        action,
+                        reason_code,
+                        float(latency_ms),
+                        _canonical_json(decision_dict),
+                    ),
+                )
+                audit = self._append_audit_in_tx(
+                    conn,
+                    event_type="FIREWALL_DECISION",
+                    actor=actor,
+                    payload={
+                        "venue": venue,
+                        "symbol": symbol,
+                        "side": side,
+                        "reduce_only": reduce_only,
+                        "notional_usd": round(float(notional_usd), 4),
+                        "action": action,
+                        "reason_code": reason_code,
+                    },
+                    now=ts,
+                )
+                conn.execute("COMMIT")
+                return audit
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def count_recent_orders(self, window_sec: float, *, now: float | None = None) -> int:
+        ts = now if now is not None else time.time()
+        cutoff = ts - float(window_sec)
+        with self._lock:
+            conn = self._get_conn()
+            row = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM decisions WHERE reduce_only = 0 AND ts >= ?",
+                (cutoff,),
+            ).fetchone()
+            return int(row["cnt"]) if row is not None else 0
+
+    def create_proposal(
+        self,
+        *,
+        actor: str,
+        venue: str,
+        symbol: str,
+        side: str,
+        notional_usd: float,
+        leverage: int,
+        effective_leverage: int,
+        stop_loss_price: float | None,
+        intent_dict: dict[str, Any],
+        decision_dict: dict[str, Any],
+        ttl_sec: int = 300,
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        ts = now if now is not None else time.time()
+        expires_at = ts + float(ttl_sec)
+        proposal_id = f"prop_{int(ts)}_{secrets.token_hex(4)}"
+        with self._lock:
+            conn = self._get_conn()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute(
+                    """
+                    INSERT INTO proposals (
+                        proposal_id, created_at, created_at_utc, expires_at, expires_at_utc,
+                        status, actor, venue, symbol, side, notional_usd, leverage,
+                        effective_leverage, stop_loss_price, intent_json, decision_json
+                    ) VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        proposal_id,
+                        ts,
+                        _utc_iso(ts),
+                        expires_at,
+                        _utc_iso(expires_at),
+                        actor,
+                        venue,
+                        symbol,
+                        side,
+                        float(notional_usd),
+                        int(leverage),
+                        int(effective_leverage),
+                        stop_loss_price,
+                        _canonical_json(intent_dict),
+                        _canonical_json(decision_dict),
+                    ),
+                )
+                audit = self._append_audit_in_tx(
+                    conn,
+                    event_type="HITL_PROPOSAL_CREATED",
+                    actor=actor,
+                    payload={
+                        "proposal_id": proposal_id,
+                        "venue": venue,
+                        "symbol": symbol,
+                        "side": side,
+                        "notional_usd": round(float(notional_usd), 4),
+                        "effective_leverage": int(effective_leverage),
+                    },
+                    now=ts,
+                )
+                conn.execute("COMMIT")
+                return {
+                    "proposal_id": proposal_id,
+                    "status": "PENDING",
+                    "created_at_utc": _utc_iso(ts),
+                    "expires_at_utc": _utc_iso(expires_at),
+                    "audit_hash": audit["entry_hash"],
+                }
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def expire_stale_proposals(self, *, now: float | None = None) -> int:
+        ts = now if now is not None else time.time()
+        ts_utc = _utc_iso(ts)
+        with self._lock:
+            conn = self._get_conn()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                rows = conn.execute(
+                    "SELECT proposal_id FROM proposals WHERE status = 'PENDING' AND expires_at < ?",
+                    (ts,),
+                ).fetchall()
+                for r in rows:
+                    pid = str(r["proposal_id"])
+                    conn.execute(
+                        "UPDATE proposals SET status = 'EXPIRED', decided_at = ?, decided_at_utc = ?, "
+                        "decided_by = 'system:ttl', decision_note = 'TTL_EXPIRED' WHERE proposal_id = ?",
+                        (ts, ts_utc, pid),
+                    )
+                    self._append_audit_in_tx(
+                        conn,
+                        event_type="HITL_PROPOSAL_EXPIRED",
+                        actor="system:ttl",
+                        payload={"proposal_id": pid},
+                        now=ts,
+                    )
+                conn.execute("COMMIT")
+                return len(rows)
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def decide_proposal(
+        self,
+        *,
+        proposal_id: str,
+        approve: bool,
+        approver: str,
+        totp_code: str | None = None,
+        totp_secret: str | None = None,
+        require_totp: bool = True,
+        note: str = "",
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        ts = now if now is not None else time.time()
+        ts_utc = _utc_iso(ts)
+        if approver.startswith("agent:"):
+            self.append_audit(
+                "HITL_APPROVAL_DENIED",
+                approver,
+                {"proposal_id": proposal_id, "reason": "AGENT_CANNOT_SELF_APPROVE"},
+                now=ts,
+            )
+            return {"ok": False, "error": "AGENT_CANNOT_SELF_APPROVE"}
+
+        self.expire_stale_proposals(now=ts)
+
+        if approve and require_totp:
+            ok_totp = False
+            if totp_secret and totp_code:
+                ok_totp, _ = verify_totp(
+                    totp_secret,
+                    str(totp_code).strip(),
+                    timestamp=ts,
+                    replay_cache=self._totp_replay_cache,
+                )
+            if not ok_totp:
+                self.append_audit(
+                    "HITL_TOTP_REJECTED",
+                    approver,
+                    {"proposal_id": proposal_id},
+                    now=ts,
+                )
+                return {"ok": False, "error": "INVALID_TOTP"}
+
+        target_status = "APPROVED" if approve else "REJECTED"
+        with self._lock:
+            conn = self._get_conn()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    "SELECT status, expires_at FROM proposals WHERE proposal_id = ?",
+                    (proposal_id,),
+                ).fetchone()
+                if row is None:
+                    conn.execute("ROLLBACK")
+                    return {"ok": False, "error": "PROPOSAL_NOT_FOUND"}
+                if str(row["status"]) != "PENDING":
+                    conn.execute("ROLLBACK")
+                    return {"ok": False, "error": f"PROPOSAL_NOT_PENDING:{row['status']}"}
+                if float(row["expires_at"]) < ts:
+                    conn.execute(
+                        "UPDATE proposals SET status = 'EXPIRED', decided_at = ?, decided_at_utc = ?, "
+                        "decided_by = 'system:ttl', decision_note = 'TTL_EXPIRED' WHERE proposal_id = ?",
+                        (ts, ts_utc, proposal_id),
+                    )
+                    conn.execute("COMMIT")
+                    return {"ok": False, "error": "PROPOSAL_EXPIRED"}
+
+                conn.execute(
+                    """
+                    UPDATE proposals
+                    SET status = ?, decided_at = ?, decided_at_utc = ?, decided_by = ?, decision_note = ?
+                    WHERE proposal_id = ?
+                    """,
+                    (target_status, ts, ts_utc, approver, note, proposal_id),
+                )
+                audit = self._append_audit_in_tx(
+                    conn,
+                    event_type="HITL_PROPOSAL_DECIDED",
+                    actor=approver,
+                    payload={"proposal_id": proposal_id, "status": target_status, "note": note},
+                    now=ts,
+                )
+                conn.execute("COMMIT")
+                return {
+                    "ok": True,
+                    "proposal_id": proposal_id,
+                    "status": target_status,
+                    "decided_by": approver,
+                    "decided_at_utc": ts_utc,
+                    "audit_hash": audit["entry_hash"],
+                }
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def list_proposals(self, *, status: str | None = None, limit: int = 50, now: float | None = None) -> list[dict[str, Any]]:
+        self.expire_stale_proposals(now=now)
+        with self._lock:
+            conn = self._get_conn()
+            if status:
+                rows = conn.execute(
+                    "SELECT * FROM proposals WHERE status = ? ORDER BY created_at DESC LIMIT ?",
+                    (status.upper(), int(limit)),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM proposals ORDER BY created_at DESC LIMIT ?",
+                    (int(limit),),
+                ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            item = dict(r)
+            item["intent"] = json.loads(item.pop("intent_json"))
+            item["decision"] = json.loads(item.pop("decision_json"))
+            out.append(item)
+        return out
+
+    def list_recent_decisions(self, *, limit: int = 40) -> list[dict[str, Any]]:
+        with self._lock:
+            conn = self._get_conn()
+            rows = conn.execute(
+                "SELECT id, ts_utc, actor, venue, symbol, side, reduce_only, notional_usd, "
+                "action, reason_code, latency_ms FROM decisions ORDER BY id DESC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "ts_utc": str(r["ts_utc"]),
+                "actor": str(r["actor"]),
+                "venue": str(r["venue"]),
+                "symbol": str(r["symbol"]),
+                "side": str(r["side"]),
+                "reduce_only": bool(r["reduce_only"]),
+                "notional_usd": float(r["notional_usd"]),
+                "action": str(r["action"]),
+                "reason_code": str(r["reason_code"]),
+                "latency_ms": round(float(r["latency_ms"]), 3),
+            }
+            for r in rows
+        ]
+
+    def summary_stats(self) -> dict[str, Any]:
+        with self._lock:
+            conn = self._get_conn()
+            total_dec = conn.execute("SELECT COUNT(*) AS c FROM decisions").fetchone()["c"]
+            by_action = {
+                str(r["action"]): int(r["c"])
+                for r in conn.execute("SELECT action, COUNT(*) AS c FROM decisions GROUP BY action").fetchall()
+            }
+            pending_props = conn.execute(
+                "SELECT COUNT(*) AS c FROM proposals WHERE status = 'PENDING'"
+            ).fetchone()["c"]
+        return {
+            "total_decisions": int(total_dec),
+            "by_action": by_action,
+            "pending_proposals": int(pending_props),
+        }

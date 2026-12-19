@@ -1,0 +1,46 @@
+# QuantGuard Declarative Pre-Trade Risk Policy (Fail-Closed)
+policy_version: "quantguard_v1.0"
+
+venues:
+  allowed: ["binance", "bybit", "okx"]
+  require_no_withdrawal_scope: true
+
+symbols:
+  whitelist:
+    - BTCUSDT
+    - ETHUSDT
+    - SOLUSDT
+    - BNBUSDT
+    - XRPUSDT
+    - DOGEUSDT
+    - LINKUSDT
+    - AVAXUSDT
+    - SUIUSDT
+    - ADAUSDT
+
+position_limits:
+  max_order_notional_usd: 5000.0        # Hard cap per single order
+  hitl_approval_threshold_usd: 1000.0   # AI Agent orders > $1,000 require Human TOTP approval
+  max_daily_loss_pct: 3.5               # Daily realized/unrealized drawdown breaker
+  require_isolated_margin: true         # Cross-margin blocked for AI agents
+  max_leverage: 3                       # Hard leverage ceiling (1x - 3x)
+  min_stop_distance_pct: 0.35           # Reject ultra-tight noise stops
+  max_stop_distance_pct: 18.0           # Reject absurdly wide stops
+  min_liq_stop_buffer_ratio: 2.2        # Liq distance / Stop distance >= 2.2x (auto step-down)
+  default_maint_margin_rate: 0.005      # 0.5% MMR for liquidation distance check
+
+market_microstructure:
+  max_quote_age_sec: 10.0               # Reject stale quotes
+  max_spread_bps: 35.0                  # Reject wide illiquid spreads on opens
+  max_last_mid_conflict_pct: 2.0        # Dirty-quote guard (BUY/open only; exits bypass)
+  max_limit_deviation_pct: 3.0          # Fat-finger price guard vs mid price
+  max_abs_funding_8h_pct: 0.15          # Block chasing crowded funding > 0.15%/8h (~164% APR)
+
+velocity_breaker:
+  window_sec: 60.0
+  max_orders_per_window: 6              # Runaway agent loop detection -> auto-engages KILL_SWITCH
+  auto_kill_on_trip: true
+
+hitl:
+  proposal_ttl_sec: 300                 # Pending human-approval proposals expire in 5 minutes
+  require_totp_for_approval: true

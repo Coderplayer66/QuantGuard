@@ -1,0 +1,14 @@
+QuantGuard — Zero-Trust AI Trading Safety Gateway & Agentic Risk Firewall
+
+This project is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-Party & Upstream Attributions:
+- Selected low-level cryptographic key-vault and exchange API scope auditing primitives
+  under `src/quant_guard/vendor_prism/` (`sovereign_vault.py`, `api_scope_auditor.py`,
+  `totp_qr.py`, `secrets_store.py`, `io_utils.py`, and `crypto_protocol.py`) were
+  surgically extracted and decoupled from PrismQuant
+  (https://github.com/Alan-su712/PrismQuant), licensed under the Apache License, Version 2.0.
+- The 8-Lock Pre-Trade Order Firewall, SQLite WAL Human-in-the-Loop proposal state machine,
+  keyed HMAC-SHA256 audit chain verifier, tiered JSON-RPC 2.0 MCP Server, Sidecar REST proxy,
+  12-scenario adversarial red-team benchmark, and interactive Security Command Center UI
+  are independently engineered for QuantGuard.
