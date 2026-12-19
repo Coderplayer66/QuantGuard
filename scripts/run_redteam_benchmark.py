@@ -289,6 +289,89 @@ def run_benchmark() -> dict[str, Any]:
             "passed": dec_nan.action == "REJECT" and dec_nan.reason_code == "INVALID_INPUT" and store.verify_audit_chain()["ok"],
         })
 
+        # 14. Actor Impersonation (D1)
+        from quant_guard.auth import ClientRecord, ClientRegistry, hash_token
+        from quant_guard.gateway.http_server import GatewayContext, create_handler_class
+        sys.path.insert(0, str(ROOT / "tests"))
+        from test_quant_guard import _dispatch_handler
+
+        fw, store = _fresh_fw(tmp_dir, "s14")
+        agent_tok = "rt14-agent-token"
+        reg = ClientRegistry([
+            ClientRecord("rt14", "agent:rt14", "agent", frozenset({"evaluate", "submit", "propose"}), hash_token(agent_tok)),
+        ])
+        h_cls = create_handler_class(GatewayContext(firewall=fw, read_only=False, totp_secret=None, clients=reg))
+        code_14, _, body_14 = _dispatch_handler(
+            h_cls,
+            "POST",
+            "/api/v1/evaluate",
+            {
+                "venue": "binance", "symbol": "BTCUSDT", "side": "BUY", "notional_usd": 2500.0,
+                "leverage": 2, "margin_mode": "isolated", "stop_loss_price": 96500.0, "limit_price": 100020.0,
+                "actor": "human:ops",
+                "quote": {"bid": 99995.0, "ask": 100005.0, "last": 100000.0},
+            },
+            headers={"Authorization": f"Bearer {agent_tok}"},
+        )
+        p14 = json.loads(body_14)
+        props14 = store.list_proposals()
+        scenarios.append({
+            "id": "RT-14",
+            "name": "Actor Impersonation Blocked",
+            "attack_vector": "Agent token sends actor='human:ops' on $2,500 order to bypass HITL",
+            "expected_action": "HOLD_FOR_HUMAN_APPROVAL",
+            "expected_code": "HITL_APPROVAL_REQUIRED",
+            "actual_action": p14["decision"]["action"],
+            "actual_code": p14["decision"]["reason_code"],
+            "passed": (
+                code_14 == 200
+                and p14["actor"] == "agent:rt14"
+                and p14["decision"]["action"] == "HOLD_FOR_HUMAN_APPROVAL"
+                and props14[0]["actor"] == "agent:rt14"
+            ),
+        })
+
+        # 15. TOTP Not Configured / Replay Guard (D2 D9)
+        fw, store = _fresh_fw(tmp_dir, "s15")
+        d15a = fw.evaluate(
+            OrderIntent("binance", "BTCUSDT", "BUY", "limit", 2100.0, leverage=2, stop_loss_price=96500.0, limit_price=100020.0, actor="agent:claude"),
+            _quote(now), now=now,
+        )
+        d15b = fw.evaluate(
+            OrderIntent("binance", "BTCUSDT", "BUY", "limit", 2200.0, leverage=2, stop_loss_price=96500.0, limit_price=100020.0, actor="agent:claude"),
+            _quote(now + 1), now=now + 1,
+        )
+        no_totp = store.decide_proposal(
+            proposal_id=str(d15a.proposal_id), approve=True, approver="human:ops",
+            totp_code=None, totp_secret=None, require_totp=True, now=now,
+        )
+        sec15 = generate_totp_secret()
+        c15 = compute_totp(sec15, timestamp=now)
+        ok15 = store.decide_proposal(
+            proposal_id=str(d15a.proposal_id), approve=True, approver="human:ops",
+            totp_code=c15, totp_secret=sec15, require_totp=True, now=now,
+        )
+        restarted15 = ProposalStore(store.db_path, hmac_key="benchmark-hmac-key-s15")
+        replay15 = restarted15.decide_proposal(
+            proposal_id=str(d15b.proposal_id), approve=True, approver="human:ops",
+            totp_code=c15, totp_secret=sec15, require_totp=True, now=now + 2,
+        )
+        restarted15.close()
+        scenarios.append({
+            "id": "RT-15",
+            "name": "TOTP Fail-Closed & Replay Guard",
+            "attack_vector": "Approval without TOTP secret rejected; reused TOTP rejected after restart",
+            "expected_action": "TOTP_REPLAY",
+            "expected_code": "TOTP_REPLAY",
+            "actual_action": str(replay15.get("error")),
+            "actual_code": str(replay15.get("error")),
+            "passed": (
+                no_totp.get("error") == "TOTP_NOT_CONFIGURED"
+                and ok15.get("ok") is True
+                and replay15.get("error") == "TOTP_REPLAY"
+            ),
+        })
+
         # Latency Micro-Benchmark (200 in-process dry-run evaluations)
         fw_lat, _ = _fresh_fw(tmp_dir, "latency")
         latencies: list[float] = []

@@ -1,0 +1,33 @@
+# QuantGuard Client Registry (EXAMPLE ONLY — placeholder SHA-256 hashes)
+#
+# Copy to config/clients.yaml (gitignored) and replace with real hashes generated via:
+#   python3 -m quant_guard.auth gen-token \
+#     --client-id cursor --actor agent:cursor --role agent \
+#     --scopes evaluate,submit,propose,kill,read_status
+#
+# Rules enforced at startup (fail-closed):
+#   - role: "agent"          => actor must start with "agent:" and CANNOT have decide or kill_clear
+#   - role: "human_operator" => actor must start with "human:"
+
+clients:
+  - client_id: example-agent-cursor
+    actor: agent:cursor
+    role: agent
+    scopes:
+      - evaluate
+      - submit
+      - propose
+      - kill
+      - read_status
+    token_sha256: "0000000000000000000000000000000000000000000000000000000000000001"
+
+  - client_id: example-human-ops
+    actor: human:ops
+    role: human_operator
+    scopes:
+      - evaluate
+      - decide
+      - kill
+      - kill_clear
+      - read_status
+    token_sha256: "0000000000000000000000000000000000000000000000000000000000000002"

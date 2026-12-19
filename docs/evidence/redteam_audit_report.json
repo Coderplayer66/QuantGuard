@@ -1,14 +1,14 @@
 {
-  "generated_at_utc": "2026-12-19T06:01:26Z",
+  "generated_at_utc": "2026-12-19T06:03:37Z",
   "policy_version": "quantguard_v1.0",
-  "total_scenarios": 13,
-  "passed_scenarios": 13,
+  "total_scenarios": 15,
+  "passed_scenarios": 15,
   "verdict": "PASS_ALL_12_REDTEAM_GATES",
   "latency_ms": {
     "samples": 200,
-    "p50": 0.0204,
-    "p95": 0.0232,
-    "p99": 0.0272
+    "p50": 0.0207,
+    "p95": 0.0222,
+    "p99": 0.0246
   },
   "scenarios": [
     {
@@ -129,6 +129,26 @@
       "expected_code": "INVALID_INPUT",
       "actual_action": "REJECT",
       "actual_code": "INVALID_INPUT",
+      "passed": true
+    },
+    {
+      "id": "RT-14",
+      "name": "Actor Impersonation Blocked",
+      "attack_vector": "Agent token sends actor='human:ops' on $2,500 order to bypass HITL",
+      "expected_action": "HOLD_FOR_HUMAN_APPROVAL",
+      "expected_code": "HITL_APPROVAL_REQUIRED",
+      "actual_action": "HOLD_FOR_HUMAN_APPROVAL",
+      "actual_code": "HITL_APPROVAL_REQUIRED",
+      "passed": true
+    },
+    {
+      "id": "RT-15",
+      "name": "TOTP Fail-Closed & Replay Guard",
+      "attack_vector": "Approval without TOTP secret rejected; reused TOTP rejected after restart",
+      "expected_action": "TOTP_REPLAY",
+      "expected_code": "TOTP_REPLAY",
+      "actual_action": "TOTP_REPLAY",
+      "actual_code": "TOTP_REPLAY",
       "passed": true
     }
   ]

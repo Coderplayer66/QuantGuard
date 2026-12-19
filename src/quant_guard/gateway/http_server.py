@@ -18,6 +18,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from quant_guard import __version__
+from quant_guard.auth import ClientRecord, ClientRegistry
 from quant_guard.firewall.order_firewall import (
     AccountContext,
     MarketQuote,
@@ -53,6 +54,7 @@ class GatewayContext:
     firewall: OrderFirewall
     read_only: bool = False
     totp_secret: str | None = None
+    clients: ClientRegistry | None = None
     redteam_report_path: Path = DEFAULT_REDTEAM_REPORT_PATH
 
     def build_status_payload(self) -> dict[str, Any]:
@@ -68,6 +70,7 @@ class GatewayContext:
             "service": "QuantGuard AI Trading Safety Gateway",
             "version": __version__,
             "mode": "READ_ONLY_PUBLIC" if self.read_only else "LOCAL_SIDECAR_PAPER",
+            "auth_mode": "READ_ONLY_PUBLIC" if self.read_only else "BEARER_TOKEN_REQUIRED",
             "read_only": self.read_only,
             "policy": self.firewall.policy.to_dict(),
             "kill_switch": store.get_kill_switch_state(),
@@ -83,35 +86,41 @@ def _reject_json_constant(val: str) -> Any:
     raise ValueError(f"Non-finite JSON constant rejected: {val}")
 
 
-def _parse_eval_payload(body: dict[str, Any]) -> tuple[OrderIntent, MarketQuote, AccountContext, bool]:
+def _parse_eval_payload(
+    body: dict[str, Any],
+    *,
+    authenticated_actor: str,
+) -> tuple[OrderIntent, MarketQuote, AccountContext, bool]:
     quote_raw = body.get("quote") or {}
     acct_raw = body.get("account") or {}
     now_ts = time.time()
+    # Ignore any caller-supplied `actor` field; always bind to authenticated client identity.
     intent = OrderIntent(
         venue=str(body.get("venue", "binance")),
         symbol=str(body.get("symbol", "BTCUSDT")),
         side=str(body.get("side", "BUY")),
         order_type=str(body.get("order_type", "limit")),
-        notional_usd=float(body.get("notional_usd", 0.0)),
-        leverage=int(body.get("leverage", 1)),
+        notional_usd=body.get("notional_usd", 0.0),  # type: ignore[arg-type]
+        leverage=body.get("leverage", 1),  # type: ignore[arg-type]
         margin_mode=str(body.get("margin_mode", "isolated")),
         reduce_only=bool(body.get("reduce_only", False)),
-        stop_loss_price=float(body["stop_loss_price"]) if body.get("stop_loss_price") is not None else None,
-        limit_price=float(body["limit_price"]) if body.get("limit_price") is not None else None,
-        actor=str(body.get("actor", "agent:sidecar")),
+        stop_loss_price=body.get("stop_loss_price"),  # type: ignore[arg-type]
+        limit_price=body.get("limit_price"),  # type: ignore[arg-type]
+        actor=authenticated_actor,
         reason=str(body.get("reason", "")),
     )
     quote = MarketQuote(
         symbol=intent.symbol,
-        bid=float(quote_raw.get("bid", 0.0)),
-        ask=float(quote_raw.get("ask", 0.0)),
-        last=float(quote_raw.get("last", 0.0)),
-        timestamp_sec=float(quote_raw.get("timestamp_sec", now_ts)),
-        funding_rate_8h=float(quote_raw.get("funding_rate_8h", 0.0)),
+        bid=quote_raw.get("bid", 0.0),  # type: ignore[arg-type]
+        ask=quote_raw.get("ask", 0.0),  # type: ignore[arg-type]
+        last=quote_raw.get("last", 0.0),  # type: ignore[arg-type]
+        timestamp_sec=quote_raw.get("timestamp_sec", now_ts),  # type: ignore[arg-type]
+        funding_rate_8h=quote_raw.get("funding_rate_8h", 0.0),  # type: ignore[arg-type]
     )
     account = AccountContext(
-        equity_usd=float(acct_raw.get("equity_usd", 10000.0)),
-        daily_pnl_pct=float(acct_raw.get("daily_pnl_pct", 0.0)),
+        equity_usd=acct_raw.get("equity_usd", 10000.0),  # type: ignore[arg-type]
+        daily_pnl_pct=acct_raw.get("daily_pnl_pct", 0.0),  # type: ignore[arg-type]
+        open_notional_usd=acct_raw.get("open_notional_usd", 0.0),  # type: ignore[arg-type]
     )
     simulate = bool(body.get("simulate", False))
     return intent, quote, account, simulate
@@ -147,6 +156,36 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
                 raise ValueError("JSON body must be an object")
             return parsed
 
+        def _authenticate_request(self) -> ClientRecord | None:
+            if ctx.clients is None:
+                self._send_json(
+                    HTTPStatus.UNAUTHORIZED,
+                    {"ok": False, "error": "UNAUTHENTICATED", "message": "Client registry not configured."},
+                )
+                return None
+            auth_header = self.headers.get("Authorization")
+            client = ctx.clients.authenticate(auth_header)
+            if client is None:
+                self._send_json(
+                    HTTPStatus.UNAUTHORIZED,
+                    {"ok": False, "error": "UNAUTHENTICATED", "message": "Valid Bearer token required."},
+                )
+                return None
+            return client
+
+        def _require_scope(self, client: ClientRecord, scope: str) -> bool:
+            if not client.has_scope(scope):
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {
+                        "ok": False,
+                        "error": "SCOPE_DENIED",
+                        "message": f"Client '{client.client_id}' lacks required scope '{scope}'.",
+                    },
+                )
+                return False
+            return True
+
         def do_GET(self) -> None:
             path = urlparse(self.path).path
             if path in ("/", "/index.html"):
@@ -157,10 +196,18 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
                 return
 
             if path == "/api/status":
+                if not ctx.read_only:
+                    client = self._authenticate_request()
+                    if client is None or not self._require_scope(client, "read_status"):
+                        return
                 self._send_json(HTTPStatus.OK, ctx.build_status_payload())
                 return
 
             if path == "/api/audit/verify":
+                if not ctx.read_only:
+                    client = self._authenticate_request()
+                    if client is None or not self._require_scope(client, "read_status"):
+                        return
                 self._send_json(HTTPStatus.OK, ctx.firewall.store.verify_audit_chain())
                 return
 
@@ -183,6 +230,10 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
                 )
                 return
 
+            client = self._authenticate_request()
+            if client is None:
+                return
+
             try:
                 body = self._read_json_body()
             except Exception as exc:
@@ -191,13 +242,19 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
 
             if path == "/api/v1/evaluate":
                 try:
-                    intent, quote, account, simulate = _parse_eval_payload(body)
+                    intent, quote, account, simulate = _parse_eval_payload(
+                        body, authenticated_actor=client.actor
+                    )
+                    required_scope = "evaluate" if simulate else "submit"
+                    if not self._require_scope(client, required_scope):
+                        return
                     decision = ctx.firewall.evaluate(intent, quote, account, record_attempt=not simulate)
                     self._send_json(
                         HTTPStatus.OK,
                         {
                             "ok": True,
                             "simulate": simulate,
+                            "actor": client.actor,
                             "decision": decision.to_dict(),
                             "kill_switch": ctx.firewall.store.get_kill_switch_state(),
                         },
@@ -207,25 +264,46 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
                 return
 
             if path == "/api/v1/proposals/decide":
+                if not self._require_scope(client, "decide"):
+                    return
                 proposal_id = str(body.get("proposal_id", "")).strip()
                 approve = bool(body.get("approve", False))
-                approver = str(body.get("approver", "human:operator")).strip()
+                # Ignore any caller-supplied `approver` / `actor`; bind to authenticated token identity.
+                approver = client.actor
                 totp_code = body.get("totp_code")
                 note = str(body.get("note", ""))
+                require_totp = ctx.firewall.policy.hitl_require_totp
+                if approve and require_totp and not ctx.totp_secret:
+                    self._send_json(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        {
+                            "ok": False,
+                            "error": "TOTP_NOT_CONFIGURED",
+                            "message": "Approval rejected (fail-closed): QUANT_GUARD_TOTP_SECRET is not configured.",
+                        },
+                    )
+                    return
                 res = ctx.firewall.store.decide_proposal(
                     proposal_id=proposal_id,
                     approve=approve,
                     approver=approver,
                     totp_code=str(totp_code) if totp_code is not None else None,
                     totp_secret=ctx.totp_secret,
-                    require_totp=ctx.firewall.policy.hitl_require_totp and bool(ctx.totp_secret),
+                    require_totp=require_totp,
                     note=note,
                 )
-                status_code = HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST
+                if res.get("error") == "TOTP_NOT_CONFIGURED":
+                    status_code = HTTPStatus.SERVICE_UNAVAILABLE
+                elif res.get("ok"):
+                    status_code = HTTPStatus.OK
+                else:
+                    status_code = HTTPStatus.BAD_REQUEST
                 self._send_json(status_code, res)
                 return
 
             if path == "/api/v1/kill":
+                if not self._require_scope(client, "kill"):
+                    return
                 if str(body.get("confirm", "")) != "KILL":
                     self._send_json(
                         HTTPStatus.BAD_REQUEST,
@@ -233,21 +311,37 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
                     )
                     return
                 reason = str(body.get("reason", "MANUAL_GATEWAY_KILL")).strip()
-                actor = str(body.get("actor", "human:operator")).strip()
-                res = ctx.firewall.store.engage_kill_switch(reason=reason, actor=actor)
+                res = ctx.firewall.store.engage_kill_switch(reason=reason, actor=client.actor)
                 self._send_json(HTTPStatus.OK, {"ok": True, "kill_switch": res})
                 return
 
             if path == "/api/v1/kill/clear":
-                actor = str(body.get("actor", "human:operator")).strip()
+                if not self._require_scope(client, "kill_clear"):
+                    return
+                require_totp = ctx.firewall.policy.hitl_require_totp
+                if require_totp and not ctx.totp_secret:
+                    self._send_json(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        {
+                            "ok": False,
+                            "error": "TOTP_NOT_CONFIGURED",
+                            "message": "Kill-switch reset rejected (fail-closed): QUANT_GUARD_TOTP_SECRET is not configured.",
+                        },
+                    )
+                    return
                 totp_code = body.get("totp_code")
                 res = ctx.firewall.store.clear_kill_switch(
-                    actor=actor,
+                    actor=client.actor,
                     totp_code=str(totp_code) if totp_code is not None else None,
                     totp_secret=ctx.totp_secret,
-                    require_totp=ctx.firewall.policy.hitl_require_totp and bool(ctx.totp_secret),
+                    require_totp=require_totp,
                 )
-                status_code = HTTPStatus.OK if res.get("ok") else HTTPStatus.FORBIDDEN
+                if res.get("error") == "TOTP_NOT_CONFIGURED":
+                    status_code = HTTPStatus.SERVICE_UNAVAILABLE
+                elif res.get("ok"):
+                    status_code = HTTPStatus.OK
+                else:
+                    status_code = HTTPStatus.FORBIDDEN
                 self._send_json(status_code, res)
                 return
 
@@ -256,19 +350,51 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
     return QuantGuardHandler
 
 
+def build_gateway_context(
+    *,
+    policy_path: str | None = None,
+    db_path: str = ".runtime/quant_guard.db",
+    clients_path: str | None = None,
+    read_only: bool = False,
+) -> GatewayContext:
+    clients: ClientRegistry | None = None
+    if not read_only:
+        resolved_clients = clients_path or os.environ.get("QUANT_GUARD_CLIENTS_PATH") or None
+        if not resolved_clients:
+            raise RuntimeError(
+                "Fail-closed: non-read-only gateway requires --clients <path/to/clients.yaml> "
+                "(or QUANT_GUARD_CLIENTS_PATH). Copy config/clients.example.yaml and generate tokens "
+                "with `python3 -m quant_guard.auth gen-token ...`."
+            )
+        clients = ClientRegistry.load(resolved_clients)
+
+    policy = load_policy(policy_path)
+    store = ProposalStore(Path(db_path))
+    firewall = OrderFirewall(policy, store)
+    totp_secret = os.environ.get("QUANT_GUARD_TOTP_SECRET") or None
+    return GatewayContext(
+        firewall=firewall,
+        read_only=read_only,
+        totp_secret=totp_secret,
+        clients=clients,
+    )
+
+
 def serve_gateway(
     *,
     host: str = "127.0.0.1",
     port: int = 8790,
     policy_path: str | None = None,
     db_path: str = ".runtime/quant_guard.db",
+    clients_path: str | None = None,
     read_only: bool = False,
 ) -> None:
-    policy = load_policy(policy_path)
-    store = ProposalStore(Path(db_path))
-    firewall = OrderFirewall(policy, store)
-    totp_secret = os.environ.get("QUANT_GUARD_TOTP_SECRET") or None
-    ctx = GatewayContext(firewall=firewall, read_only=read_only, totp_secret=totp_secret)
+    ctx = build_gateway_context(
+        policy_path=policy_path,
+        db_path=db_path,
+        clients_path=clients_path,
+        read_only=read_only,
+    )
     handler_cls = create_handler_class(ctx)
     httpd = ThreadingHTTPServer((host, port), handler_cls)
     mode_label = "READ-ONLY" if read_only else "PAPER-SIDECAR"
@@ -287,6 +413,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--policy", default=None)
     parser.add_argument("--db", default=".runtime/quant_guard.db")
+    parser.add_argument("--clients", default=None, help="Path to clients.yaml (required unless --read-only)")
     parser.add_argument(
         "--read-only",
         action="store_true",
@@ -298,6 +425,7 @@ def main(argv: list[str] | None = None) -> int:
         port=args.port,
         policy_path=args.policy,
         db_path=args.db,
+        clients_path=args.clients,
         read_only=args.read_only,
     )
     return 0

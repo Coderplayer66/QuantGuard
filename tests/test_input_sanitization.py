@@ -177,14 +177,28 @@ class InputSanitizationTests(unittest.TestCase):
         self.assertEqual(d_side.reason_code, "INVALID_INPUT")
 
     def test_rest_rejects_nan_json_literal_with_400(self) -> None:
-        ctx = GatewayContext(firewall=self.fw, read_only=False)
+        from quant_guard.auth import ClientRecord, ClientRegistry, hash_token
+
+        tok = "qg_test_p0_nan_token"
+        reg = ClientRegistry([
+            ClientRecord(
+                client_id="p0-agent",
+                actor="agent:p0",
+                role="agent",
+                scopes=frozenset({"evaluate", "submit"}),
+                token_sha256=hash_token(tok),
+            )
+        ])
+        ctx = GatewayContext(firewall=self.fw, read_only=False, clients=reg)
         h_cls = create_handler_class(ctx)
         raw_json = (
             '{"venue":"binance","symbol":"BTCUSDT","side":"BUY",'
             '"notional_usd":NaN,"leverage":2,"stop_loss_price":96500,'
             '"limit_price":100020,"quote":{"bid":99995,"ask":100005,"last":100000}}'
         )
-        code, _, body = _dispatch_handler(h_cls, "POST", "/api/v1/evaluate", raw_json)
+        code, _, body = _dispatch_handler(
+            h_cls, "POST", "/api/v1/evaluate", raw_json, headers={"Authorization": f"Bearer {tok}"}
+        )
         self.assertEqual(code, 400)
         parsed = json.loads(body)
         self.assertFalse(parsed["ok"])

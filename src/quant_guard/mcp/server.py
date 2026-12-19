@@ -71,7 +71,6 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "reduce_only": {"type": "boolean", "default": False},
                 "stop_loss_price": {"type": "number"},
                 "limit_price": {"type": "number"},
-                "actor": {"type": "string", "default": "agent:mcp"},
                 "quote": {
                     "type": "object",
                     "required": ["bid", "ask", "last"],
@@ -110,7 +109,6 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "reduce_only": {"type": "boolean", "default": False},
                 "stop_loss_price": {"type": "number"},
                 "limit_price": {"type": "number"},
-                "actor": {"type": "string", "default": "agent:mcp"},
                 "reason": {"type": "string", "default": ""},
                 "quote": {
                     "type": "object",
@@ -142,7 +140,6 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "properties": {
                 "confirm": {"type": "string", "description": "Must be exact string 'KILL'"},
                 "reason": {"type": "string"},
-                "actor": {"type": "string", "default": "agent:mcp"},
             },
             "additionalProperties": False,
         },
@@ -172,40 +169,41 @@ def _contains_non_finite(obj: Any) -> str | None:
     return None
 
 
-def _build_eval_objects(args: dict[str, Any]) -> tuple[OrderIntent, MarketQuote, AccountContext]:
+def _build_eval_objects(
+    args: dict[str, Any],
+    *,
+    pinned_actor: str,
+) -> tuple[OrderIntent, MarketQuote, AccountContext]:
     quote_raw = args.get("quote") or {}
     acct_raw = args.get("account") or {}
     now_ts = time.time()
-    actor = str(args.get("actor") or "agent:mcp").strip()
-    if not actor.startswith("agent:"):
-        # Enforce untrusted agent namespace over MCP — agents cannot impersonate human operators
-        actor = f"agent:{actor}"
-
+    # Ignore any caller-supplied `actor`; MCP identity is pinned at server startup.
     intent = OrderIntent(
         venue=str(args.get("venue", "")),
         symbol=str(args.get("symbol", "")),
         side=str(args.get("side", "")),
         order_type=str(args.get("order_type", "limit")),
-        notional_usd=float(args.get("notional_usd", 0.0)),
-        leverage=int(args.get("leverage", 1)),
+        notional_usd=args.get("notional_usd", 0.0),  # type: ignore[arg-type]
+        leverage=args.get("leverage", 1),  # type: ignore[arg-type]
         margin_mode=str(args.get("margin_mode", "isolated")),
         reduce_only=bool(args.get("reduce_only", False)),
-        stop_loss_price=float(args["stop_loss_price"]) if args.get("stop_loss_price") is not None else None,
-        limit_price=float(args["limit_price"]) if args.get("limit_price") is not None else None,
-        actor=actor,
+        stop_loss_price=args.get("stop_loss_price"),  # type: ignore[arg-type]
+        limit_price=args.get("limit_price"),  # type: ignore[arg-type]
+        actor=pinned_actor,
         reason=str(args.get("reason", "")),
     )
     quote = MarketQuote(
         symbol=intent.symbol,
-        bid=float(quote_raw.get("bid", 0.0)),
-        ask=float(quote_raw.get("ask", 0.0)),
-        last=float(quote_raw.get("last", 0.0)),
-        timestamp_sec=float(quote_raw.get("timestamp_sec", now_ts)),
-        funding_rate_8h=float(quote_raw.get("funding_rate_8h", 0.0)),
+        bid=quote_raw.get("bid", 0.0),  # type: ignore[arg-type]
+        ask=quote_raw.get("ask", 0.0),  # type: ignore[arg-type]
+        last=quote_raw.get("last", 0.0),  # type: ignore[arg-type]
+        timestamp_sec=quote_raw.get("timestamp_sec", now_ts),  # type: ignore[arg-type]
+        funding_rate_8h=quote_raw.get("funding_rate_8h", 0.0),  # type: ignore[arg-type]
     )
     account = AccountContext(
-        equity_usd=float(acct_raw.get("equity_usd", 10000.0)),
-        daily_pnl_pct=float(acct_raw.get("daily_pnl_pct", 0.0)),
+        equity_usd=acct_raw.get("equity_usd", 10000.0),  # type: ignore[arg-type]
+        daily_pnl_pct=acct_raw.get("daily_pnl_pct", 0.0),  # type: ignore[arg-type]
+        open_notional_usd=acct_raw.get("open_notional_usd", 0.0),  # type: ignore[arg-type]
     )
     return intent, quote, account
 
@@ -213,16 +211,27 @@ def _build_eval_objects(args: dict[str, Any]) -> tuple[OrderIntent, MarketQuote,
 class QuantGuardMCPServer:
     """In-process JSON-RPC 2.0 MCP handler supporting STDIO serving and hermetic testing."""
 
-    def __init__(self, firewall: OrderFirewall, *, allow_paper_write: bool = False) -> None:
+    def __init__(
+        self,
+        firewall: OrderFirewall,
+        *,
+        allow_paper_write: bool = False,
+        actor: str = "agent:mcp",
+    ) -> None:
+        clean_actor = str(actor).strip()
+        if not clean_actor.startswith("agent:") or len(clean_actor) <= len("agent:"):
+            raise ValueError(f"MCP server --actor must start with 'agent:<name>', got '{actor}'")
         self.firewall = firewall
         self.store = firewall.store
         self.policy = firewall.policy
         self.allow_paper_write = bool(allow_paper_write)
+        self.actor = clean_actor
 
     def _call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if name == "qg_get_firewall_status":
             return {
                 "version": __version__,
+                "actor": self.actor,
                 "allow_paper_write": self.allow_paper_write,
                 "policy": self.policy.to_dict(),
                 "kill_switch": self.store.get_kill_switch_state(),
@@ -241,9 +250,9 @@ class QuantGuardMCPServer:
             return self.store.verify_audit_chain()
 
         if name == "qg_simulate_order_intent":
-            intent, quote, account = _build_eval_objects(arguments)
+            intent, quote, account = _build_eval_objects(arguments, pinned_actor=self.actor)
             dec = self.firewall.evaluate(intent, quote, account, record_attempt=False)
-            return {"mode": "SIMULATION_ONLY", "decision": dec.to_dict()}
+            return {"mode": "SIMULATION_ONLY", "actor": self.actor, "decision": dec.to_dict()}
 
         if name == "qg_submit_order_intent":
             if not self.allow_paper_write:
@@ -252,18 +261,15 @@ class QuantGuardMCPServer:
                     "error": "TIER1_WRITE_DISABLED",
                     "message": "Server launched in read-only Tier-0 mode; pass --allow-paper-write to enable audited paper/HITL intents.",
                 }
-            intent, quote, account = _build_eval_objects(arguments)
+            intent, quote, account = _build_eval_objects(arguments, pinned_actor=self.actor)
             dec = self.firewall.evaluate(intent, quote, account, record_attempt=True)
-            return {"ok": True, "mode": "PAPER_AUDITED_FIREWALL", "decision": dec.to_dict()}
+            return {"ok": True, "mode": "PAPER_AUDITED_FIREWALL", "actor": self.actor, "decision": dec.to_dict()}
 
         if name == "qg_emergency_kill":
             if str(arguments.get("confirm", "")) != "KILL":
                 return {"ok": False, "error": "CONFIRMATION_REQUIRED", "message": "Pass confirm='KILL'."}
             reason = str(arguments.get("reason", "")).strip() or "MCP_AGENT_EMERGENCY_KILL"
-            actor = str(arguments.get("actor", "agent:mcp")).strip()
-            if not actor.startswith("agent:"):
-                actor = f"agent:{actor}"
-            res = self.store.engage_kill_switch(reason=reason, actor=actor)
+            res = self.store.engage_kill_switch(reason=reason, actor=self.actor)
             return {"ok": True, "kill_switch": res}
 
         raise KeyError(f"Unknown tool: {name}")
@@ -359,16 +365,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--policy", type=str, default=None, help="Path to policy YAML")
     parser.add_argument("--db", type=str, default=".runtime/quant_guard.db", help="Path to SQLite WAL database")
     parser.add_argument(
+        "--actor",
+        type=str,
+        required=True,
+        help="Pinned agent identity (required, must start with 'agent:<name>')",
+    )
+    parser.add_argument(
         "--allow-paper-write",
         action="store_true",
         help="Enable Tier-1 audited paper/HITL intent submission (default: Tier-0 read-only + emergency kill)",
     )
     args = parser.parse_args(argv)
+    if not str(args.actor).startswith("agent:") or len(str(args.actor).strip()) <= len("agent:"):
+        parser.error("--actor must start with 'agent:<name>'")
 
     policy = load_policy(args.policy)
     store = ProposalStore(Path(args.db))
     firewall = OrderFirewall(policy, store)
-    server = QuantGuardMCPServer(firewall, allow_paper_write=args.allow_paper_write)
+    server = QuantGuardMCPServer(firewall, allow_paper_write=args.allow_paper_write, actor=args.actor)
     server.serve_stdio()
     return 0
 

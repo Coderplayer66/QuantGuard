@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from quant_guard.auth import ClientRecord, ClientRegistry, hash_token
 from quant_guard.firewall.order_firewall import (
     AccountContext,
     MarketQuote,
@@ -342,8 +343,18 @@ class QuantGuardTests(unittest.TestCase):
         self.assertEqual(code_post, 403)
         self.assertEqual(json.loads(raw_post)["error"], "READ_ONLY_PUBLIC_MODE")
 
-        # Local sidecar mode allows POST /api/v1/evaluate
-        ctx_rw = GatewayContext(firewall=self.fw, read_only=False)
+        # Local sidecar mode requires Bearer token auth for POST /api/v1/evaluate
+        agent_tok = "qg_test_agent_token_11"
+        reg = ClientRegistry([
+            ClientRecord(
+                client_id="test-agent",
+                actor="agent:test",
+                role="agent",
+                scopes=frozenset({"evaluate", "submit", "propose", "kill", "read_status"}),
+                token_sha256=hash_token(agent_tok),
+            )
+        ])
+        ctx_rw = GatewayContext(firewall=self.fw, read_only=False, clients=reg)
         h_rw = create_handler_class(ctx_rw)
         code_eval, _, raw_eval = _dispatch_handler(
             h_rw, "POST", "/api/v1/evaluate",
@@ -352,6 +363,7 @@ class QuantGuardTests(unittest.TestCase):
                 "leverage": 2, "margin_mode": "isolated", "stop_loss_price": 96500, "limit_price": 100020,
                 "quote": {"bid": 99995, "ask": 100005, "last": 100000},
             },
+            headers={"Authorization": f"Bearer {agent_tok}"},
         )
         self.assertEqual(code_eval, 200)
         self.assertEqual(json.loads(raw_eval)["decision"]["action"], "ALLOW")

@@ -160,8 +160,67 @@ class ProposalStore:
                         updated_at REAL NOT NULL,
                         updated_at_utc TEXT NOT NULL
                     );
+
+                    CREATE TABLE IF NOT EXISTS totp_used (
+                        counter INTEGER NOT NULL,
+                        code_sha256 TEXT NOT NULL,
+                        used_at REAL NOT NULL,
+                        PRIMARY KEY (counter, code_sha256)
+                    );
                     """
                 )
+            # Hydrate recent TOTP replay cache from SQLite (survives restarts)
+            rows = conn.execute(
+                "SELECT counter, code_sha256 FROM totp_used ORDER BY used_at DESC LIMIT 512"
+            ).fetchall()
+            for r in rows:
+                self._totp_replay_cache.add((int(r["counter"]), str(r["code_sha256"])))
+
+    def _verify_and_consume_totp_in_tx(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        totp_secret: str | None,
+        totp_code: str | None,
+        now: float,
+    ) -> tuple[bool, str, tuple[int, str] | None]:
+        """Verify RFC 6238 TOTP and atomically record it in totp_used inside the active tx.
+
+        Returns (ok, reason, cache_token). Callers MUST only add cache_token to
+        self._totp_replay_cache after COMMIT succeeds.
+        """
+        if not totp_secret or not str(totp_secret).strip():
+            return False, "TOTP_NOT_CONFIGURED", None
+        clean_code = "".join(str(totp_code or "").split())
+        if not clean_code:
+            return False, "INVALID_TOTP", None
+
+        ok_totp, counter = verify_totp(
+            str(totp_secret).strip(),
+            clean_code,
+            timestamp=now,
+            replay_cache=None,
+        )
+        if not ok_totp or counter is None:
+            return False, "INVALID_TOTP", None
+
+        code_sha256 = hashlib.sha256(clean_code.encode("utf-8")).hexdigest()
+        token = (int(counter), code_sha256)
+        if token in self._totp_replay_cache:
+            return False, "TOTP_REPLAY", None
+
+        try:
+            conn.execute(
+                "INSERT INTO totp_used (counter, code_sha256, used_at) VALUES (?, ?, ?)",
+                (token[0], token[1], float(now)),
+            )
+        except sqlite3.IntegrityError:
+            self._totp_replay_cache.add(token)
+            return False, "TOTP_REPLAY", None
+
+        # Best-effort prune of entries older than 1 hour relative to `now`
+        conn.execute("DELETE FROM totp_used WHERE used_at < ?", (float(now) - 3600.0,))
+        return True, "OK", token
 
     def _compute_entry_hashes(
         self,
@@ -376,39 +435,49 @@ class ProposalStore:
         require_totp: bool = True,
         now: float | None = None,
     ) -> dict[str, Any]:
+        ts = now if now is not None else time.time()
+        ts_utc = _utc_iso(ts)
         if actor.startswith("agent:"):
             self.append_audit(
                 "KILL_SWITCH_CLEAR_DENIED",
                 actor,
                 {"reason": "AGENT_CANNOT_CLEAR_KILL_SWITCH"},
-                now=now,
+                now=ts,
             )
             return {"ok": False, "error": "AGENT_CANNOT_CLEAR_KILL_SWITCH"}
 
-        if require_totp:
-            ok_totp = False
-            if totp_secret and totp_code:
-                ok_totp, _ = verify_totp(
-                    totp_secret,
-                    str(totp_code).strip(),
-                    timestamp=now,
-                    replay_cache=self._totp_replay_cache,
-                )
-            if not ok_totp:
-                self.append_audit(
-                    "KILL_SWITCH_CLEAR_DENIED",
-                    actor,
-                    {"reason": "INVALID_TOTP"},
-                    now=now,
-                )
-                return {"ok": False, "error": "INVALID_TOTP"}
+        if require_totp and (not totp_secret or not str(totp_secret).strip()):
+            self.append_audit(
+                "KILL_SWITCH_CLEAR_DENIED",
+                actor,
+                {"reason": "TOTP_NOT_CONFIGURED"},
+                now=ts,
+            )
+            return {"ok": False, "error": "TOTP_NOT_CONFIGURED"}
 
-        ts = now if now is not None else time.time()
-        ts_utc = _utc_iso(ts)
         with self._lock:
             conn = self._get_conn()
+            cache_token: tuple[int, str] | None = None
             try:
                 conn.execute("BEGIN IMMEDIATE")
+                if require_totp:
+                    ok_totp, totp_err, cache_token = self._verify_and_consume_totp_in_tx(
+                        conn,
+                        totp_secret=totp_secret,
+                        totp_code=totp_code,
+                        now=ts,
+                    )
+                    if not ok_totp:
+                        self._append_audit_in_tx(
+                            conn,
+                            event_type="KILL_SWITCH_CLEAR_DENIED",
+                            actor=actor,
+                            payload={"reason": totp_err},
+                            now=ts,
+                        )
+                        conn.execute("COMMIT")
+                        return {"ok": False, "error": totp_err}
+
                 for key, value in (
                     ("kill_switch", "0"),
                     ("kill_reason", ""),
@@ -433,6 +502,8 @@ class ProposalStore:
                     now=ts,
                 )
                 conn.execute("COMMIT")
+                if cache_token is not None:
+                    self._totp_replay_cache.add(cache_token)
                 return {"ok": True, "active": False, "audit_hash": audit["entry_hash"]}
             except Exception:
                 conn.execute("ROLLBACK")
@@ -669,27 +740,19 @@ class ProposalStore:
 
         self.expire_stale_proposals(now=ts)
 
-        if approve and require_totp:
-            ok_totp = False
-            if totp_secret and totp_code:
-                ok_totp, _ = verify_totp(
-                    totp_secret,
-                    str(totp_code).strip(),
-                    timestamp=ts,
-                    replay_cache=self._totp_replay_cache,
-                )
-            if not ok_totp:
-                self.append_audit(
-                    "HITL_TOTP_REJECTED",
-                    approver,
-                    {"proposal_id": proposal_id},
-                    now=ts,
-                )
-                return {"ok": False, "error": "INVALID_TOTP"}
+        if approve and require_totp and (not totp_secret or not str(totp_secret).strip()):
+            self.append_audit(
+                "HITL_TOTP_REJECTED",
+                approver,
+                {"proposal_id": proposal_id, "reason": "TOTP_NOT_CONFIGURED"},
+                now=ts,
+            )
+            return {"ok": False, "error": "TOTP_NOT_CONFIGURED"}
 
         target_status = "APPROVED" if approve else "REJECTED"
         with self._lock:
             conn = self._get_conn()
+            cache_token: tuple[int, str] | None = None
             try:
                 conn.execute("BEGIN IMMEDIATE")
                 row = conn.execute(
@@ -711,6 +774,24 @@ class ProposalStore:
                     conn.execute("COMMIT")
                     return {"ok": False, "error": "PROPOSAL_EXPIRED"}
 
+                if approve and require_totp:
+                    ok_totp, totp_err, cache_token = self._verify_and_consume_totp_in_tx(
+                        conn,
+                        totp_secret=totp_secret,
+                        totp_code=totp_code,
+                        now=ts,
+                    )
+                    if not ok_totp:
+                        self._append_audit_in_tx(
+                            conn,
+                            event_type="HITL_TOTP_REJECTED",
+                            actor=approver,
+                            payload={"proposal_id": proposal_id, "reason": totp_err},
+                            now=ts,
+                        )
+                        conn.execute("COMMIT")
+                        return {"ok": False, "error": totp_err}
+
                 conn.execute(
                     """
                     UPDATE proposals
@@ -727,6 +808,8 @@ class ProposalStore:
                     now=ts,
                 )
                 conn.execute("COMMIT")
+                if cache_token is not None:
+                    self._totp_replay_cache.add(cache_token)
                 return {
                     "ok": True,
                     "proposal_id": proposal_id,
