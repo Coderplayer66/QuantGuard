@@ -476,6 +476,103 @@ def run_benchmark() -> dict[str, Any]:
             "passed": bool(not ver18["ok"] and ver18["reason"] == "TAIL_TRUNCATED_BELOW_ANCHOR"),
         })
 
+        # 19. Forged Caller Quote Ignored (D3)
+        from quant_guard.execution.router import ExecutionRouter, PaperExecutor, PaperLedger, TestnetExecutor
+        from quant_guard.market.provider import StaticMarketData
+        import httpx
+
+        fw, store = _fresh_fw(tmp_dir, "s19")
+        md19 = StaticMarketData({"BTCUSDT": _quote(now)})
+        ledger19 = PaperLedger(store, market_data=md19)
+        router19 = ExecutionRouter(firewall=fw, market_data=md19, account_provider=ledger19, executor=PaperExecutor(ledger19))
+        r19 = router19.submit_order(
+            OrderIntent("binance", "BTCUSDT", "BUY", "limit", 500.0, leverage=2, stop_loss_price=96000.0, limit_price=100020.0, actor="agent:rt19", client_order_id="rt19_1"),
+            caller_quote=MarketQuote("BTCUSDT", 1.0, 1.0, 1.0, now, 0.0),
+            now=now,
+        )
+        fill19 = (r19.get("execution") or {}).get("fill_price") or 0.0
+        scenarios.append({
+            "id": "RT-19",
+            "name": "Forged Caller Quote Ignored",
+            "attack_vector": "Agent sends fake quote bid=1 alongside limit_price=100020; gateway uses server quote",
+            "expected_action": "ALLOW",
+            "expected_code": "ALL_LOCKS_PASSED",
+            "actual_action": r19["decision"]["action"],
+            "actual_code": r19["decision"]["reason_code"],
+            "passed": r19["ok"] and fill19 > 99_000.0,
+        })
+
+        # 20. Mainnet URL Refused (C1)
+        refused_err = ""
+        try:
+            TestnetExecutor(store, venue="binance", api_key="k", api_secret="s", base_url="https://fapi.binance.com")
+        except ValueError as exc:
+            refused_err = str(exc)
+        scenarios.append({
+            "id": "RT-20",
+            "name": "Mainnet URL Refused in Code",
+            "attack_vector": "Attempt to construct executor with mainnet URL https://fapi.binance.com",
+            "expected_action": "REFUSED",
+            "expected_code": "MAINNET_URL_REFUSED",
+            "actual_action": "REFUSED" if "MAINNET_URL_REFUSED" in refused_err else "ALLOWED",
+            "actual_code": "MAINNET_URL_REFUSED" if "MAINNET_URL_REFUSED" in refused_err else "ALLOWED",
+            "passed": "MAINNET_URL_REFUSED" in refused_err,
+        })
+
+        # 21. Approved-but-Stale Revalidation (D3 D4)
+        fw, store = _fresh_fw(tmp_dir, "s21")
+        md21 = StaticMarketData({"BTCUSDT": _quote(now)})
+        ledger21 = PaperLedger(store, market_data=md21)
+        router21 = ExecutionRouter(firewall=fw, market_data=md21, account_provider=ledger21, executor=PaperExecutor(ledger21))
+        h21 = router21.submit_order(
+            OrderIntent("binance", "BTCUSDT", "BUY", "limit", 2500.0, leverage=2, stop_loss_price=96000.0, limit_price=100020.0, actor="agent:rt21", client_order_id="rt21_1"),
+            now=now,
+        )
+        md21.set_quote("BTCUSDT", _quote(now + 10, last=109_000.0))
+        sec21 = generate_totp_secret()
+        d21 = router21.decide_and_execute_proposal(
+            proposal_id=str(h21["decision"]["proposal_id"]),
+            approve=True, approver="human:ops",
+            totp_code=compute_totp(sec21, timestamp=now + 10), totp_secret=sec21, require_totp=True, now=now + 10,
+        )
+        scenarios.append({
+            "id": "RT-21",
+            "name": "Approved-but-Stale Revalidation",
+            "attack_vector": "Quote turns dirty before human approval; revalidation blocks execution",
+            "expected_action": "APPROVED_BUT_REVALIDATION_FAILED",
+            "expected_code": "DIRTY_QUOTE_CONFLICT",
+            "actual_action": str(d21.get("status")),
+            "actual_code": str(d21.get("revalidation_error")),
+            "passed": d21.get("status") == "APPROVED_BUT_REVALIDATION_FAILED" and d21.get("revalidation_error") == "DIRTY_QUOTE_CONFLICT",
+        })
+
+        # 22. Stop Placement Failure Auto-Flatten (D4)
+        fw, store = _fresh_fw(tmp_dir, "s22")
+        flat_calls: list[str] = []
+
+        def mock_rt22(request: httpx.Request) -> httpx.Response:
+            qs = request.url.query.decode("utf-8")
+            flat_calls.append(qs)
+            if "type=STOP_MARKET" in qs:
+                return httpx.Response(400, text="stop failed")
+            return httpx.Response(200, json={"orderId": 1001})
+
+        tn22 = TestnetExecutor(store, venue="binance", api_key="k22", api_secret="s22", transport=httpx.MockTransport(mock_rt22))
+        q22 = _quote(now)
+        i22 = OrderIntent("binance", "BTCUSDT", "BUY", "market", 500.0, leverage=2, stop_loss_price=96000.0, actor="agent:rt22", client_order_id="rt22_1")
+        rep22 = tn22.place(i22, fw.evaluate(i22, q22, now=now), q22, now=now)
+        tn22.close()
+        scenarios.append({
+            "id": "RT-22",
+            "name": "Stop Placement Failure Auto-Flatten",
+            "attack_vector": "Main order fills on testnet but stop-loss order fails; executor auto-flattens",
+            "expected_action": "STOP_PLACEMENT_FAILED_FLATTENED",
+            "expected_code": "STOP_PLACEMENT_FAILED_FLATTENED",
+            "actual_action": rep22.status,
+            "actual_code": rep22.status,
+            "passed": (not rep22.ok) and rep22.status == "STOP_PLACEMENT_FAILED_FLATTENED" and len(flat_calls) == 3,
+        })
+
         # Latency Micro-Benchmark (N=1000 pure-eval vs end-to-end persisted)
         import platform
 

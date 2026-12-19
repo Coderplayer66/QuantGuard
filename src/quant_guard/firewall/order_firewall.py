@@ -255,6 +255,7 @@ class OrderFirewall:
         *,
         now: float | None = None,
         record_attempt: bool = True,
+        skip_hitl: bool = False,
     ) -> FirewallDecision:
         t0 = time.perf_counter()
         ts = now if now is not None else time.time()
@@ -916,6 +917,16 @@ class OrderFirewall:
                     status="BYPASS",
                     code="REDUCE_ONLY_NO_HITL",
                     detail="Protective exits execute without human approval delay.",
+                )
+            )
+        elif skip_hitl:
+            _record_lock(
+                LockResult(
+                    lock_id="L7",
+                    name="HITL Approval Gate",
+                    status="PASS",
+                    code="HITL_ALREADY_APPROVED",
+                    detail="Proposal already approved by authenticated human operator with TOTP.",
                 )
             )
         elif first_failure is not None:

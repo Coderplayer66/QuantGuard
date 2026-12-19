@@ -132,6 +132,29 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "qg_place_order",
+        "description": "[Tier 1 Guarded Execution] Submit an order intent ONLY (no caller quote/account trusted). QuantGuard fetches authoritative server-side market data, runs all 8 Fail-Closed locks, holds > HITL threshold for human TOTP approval, and routes ALLOW orders to Paper (default) or Testnet executor.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["venue", "symbol", "side", "notional_usd"],
+            "properties": {
+                "venue": {"type": "string"},
+                "symbol": {"type": "string"},
+                "side": {"type": "string", "enum": ["BUY", "SELL"]},
+                "order_type": {"type": "string", "enum": ["limit", "market"], "default": "limit"},
+                "notional_usd": {"type": "number"},
+                "leverage": {"type": "integer", "default": 1},
+                "margin_mode": {"type": "string", "default": "isolated"},
+                "reduce_only": {"type": "boolean", "default": False},
+                "stop_loss_price": {"type": "number"},
+                "limit_price": {"type": "number"},
+                "client_order_id": {"type": "string"},
+                "reason": {"type": "string", "default": ""},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "qg_emergency_kill",
         "description": "[Tier 2 One-Way Safety Brake] Immediately engage the global KILL_SWITCH to halt all new AI positions. Protective reduceOnly exits remain allowed. Agents CANNOT clear KILL_SWITCH.",
         "inputSchema": {
@@ -217,6 +240,7 @@ class QuantGuardMCPServer:
         *,
         allow_paper_write: bool = False,
         actor: str = "agent:mcp",
+        router: Any = None,
     ) -> None:
         clean_actor = str(actor).strip()
         if not clean_actor.startswith("agent:") or len(clean_actor) <= len("agent:"):
@@ -226,6 +250,7 @@ class QuantGuardMCPServer:
         self.policy = firewall.policy
         self.allow_paper_write = bool(allow_paper_write)
         self.actor = clean_actor
+        self.router = router
 
     def _call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if name == "qg_get_firewall_status":
@@ -264,6 +289,38 @@ class QuantGuardMCPServer:
             intent, quote, account = _build_eval_objects(arguments, pinned_actor=self.actor)
             dec = self.firewall.evaluate(intent, quote, account, record_attempt=True)
             return {"ok": True, "mode": "PAPER_AUDITED_FIREWALL", "actor": self.actor, "decision": dec.to_dict()}
+
+        if name == "qg_place_order":
+            if not self.allow_paper_write:
+                return {
+                    "ok": False,
+                    "error": "TIER1_WRITE_DISABLED",
+                    "message": "Server launched in read-only Tier-0 mode; pass --allow-paper-write to enable order placement.",
+                }
+            if self.router is None:
+                return {
+                    "ok": False,
+                    "error": "ROUTER_NOT_CONFIGURED",
+                    "message": "ExecutionRouter is not attached to this MCP server instance.",
+                }
+            intent = OrderIntent(
+                venue=str(arguments.get("venue", "")),
+                symbol=str(arguments.get("symbol", "")),
+                side=str(arguments.get("side", "")),
+                order_type=str(arguments.get("order_type", "limit")),
+                notional_usd=arguments.get("notional_usd", 0.0),  # type: ignore[arg-type]
+                leverage=arguments.get("leverage", 1),  # type: ignore[arg-type]
+                margin_mode=str(arguments.get("margin_mode", "isolated")),
+                reduce_only=bool(arguments.get("reduce_only", False)),
+                stop_loss_price=arguments.get("stop_loss_price"),  # type: ignore[arg-type]
+                limit_price=arguments.get("limit_price"),  # type: ignore[arg-type]
+                actor=self.actor,
+                client_order_id=str(arguments["client_order_id"]).strip() if arguments.get("client_order_id") else None,
+                reason=str(arguments.get("reason", "")),
+            )
+            res = self.router.submit_order(intent)
+            res["actor"] = self.actor
+            return res
 
         if name == "qg_emergency_kill":
             if str(arguments.get("confirm", "")) != "KILL":

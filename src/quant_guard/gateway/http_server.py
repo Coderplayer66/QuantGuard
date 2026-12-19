@@ -20,6 +20,13 @@ from urllib.parse import urlparse
 from quant_guard import __version__
 from quant_guard.audit.anchor import AnchorSigner, AnchorVerifier
 from quant_guard.auth import ClientRecord, ClientRegistry
+from quant_guard.execution.router import (
+    ExecutionRouter,
+    PaperExecutor,
+    PaperLedger,
+    TestnetExecutor,
+    verify_testnet_key_permissions,
+)
 from quant_guard.firewall.order_firewall import (
     AccountContext,
     MarketQuote,
@@ -27,6 +34,7 @@ from quant_guard.firewall.order_firewall import (
     OrderIntent,
 )
 from quant_guard.firewall.proposal_store import ProposalStore
+from quant_guard.market.provider import PublicExchangeFeed, StaticMarketData
 from quant_guard.policy import load_policy
 
 INDEX_HTML_PATH = Path(__file__).resolve().parent / "index.html"
@@ -60,6 +68,11 @@ class GatewayContext:
     read_only: bool = False
     totp_secret: str | None = None
     clients: ClientRegistry | None = None
+    router: ExecutionRouter | None = None
+    ledger: PaperLedger | None = None
+    executor_mode: str = "PAPER"
+    market_data_mode: str = "PUBLIC"
+    trust_caller_market_data: bool = False
     redteam_report_path: Path = DEFAULT_REDTEAM_REPORT_PATH
 
     def build_status_payload(self) -> dict[str, Any]:
@@ -71,17 +84,25 @@ class GatewayContext:
             except Exception:
                 redteam_report = None
 
+        positions = self.ledger.list_positions() if self.ledger is not None else []
+        open_stops = self.ledger.list_stops(status="OPEN") if self.ledger is not None else []
+
         return {
             "service": "QuantGuard AI Trading Safety Gateway",
             "version": __version__,
-            "mode": "READ_ONLY_PUBLIC" if self.read_only else "LOCAL_SIDECAR_PAPER",
+            "mode": "READ_ONLY_PUBLIC" if self.read_only else f"GATEWAY_{self.executor_mode}",
             "auth_mode": "READ_ONLY_PUBLIC" if self.read_only else "BEARER_TOKEN_REQUIRED",
             "audit_key_mode": store.audit_key_mode,
+            "executor_mode": self.executor_mode,
+            "market_data_mode": self.market_data_mode,
+            "trust_caller_market_data": self.trust_caller_market_data,
             "read_only": self.read_only,
             "policy": self.firewall.policy.to_dict(),
             "kill_switch": store.get_kill_switch_state(),
             "audit_chain": store.verify_audit_chain(),
             "stats": store.summary_stats(),
+            "positions": positions,
+            "open_stops": open_stops,
             "proposals": store.list_proposals(limit=25),
             "recent_decisions": store.list_recent_decisions(limit=30),
             "redteam_report": redteam_report,
@@ -225,6 +246,24 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
                 self._send_json(HTTPStatus.OK, ctx.firewall.store.verify_audit_chain())
                 return
 
+            if path == "/api/v1/positions":
+                if not ctx.read_only:
+                    client = self._authenticate_request()
+                    if client is None or not self._require_scope(client, "read_status"):
+                        return
+                positions = ctx.ledger.list_positions() if ctx.ledger is not None else []
+                stops = ctx.ledger.list_stops(status="OPEN") if ctx.ledger is not None else []
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "executor_mode": ctx.executor_mode,
+                        "positions": positions,
+                        "open_stops": stops,
+                    },
+                )
+                return
+
             if path == "/healthz":
                 self._send_json(HTTPStatus.OK, {"ok": True, "version": __version__})
                 return
@@ -252,6 +291,63 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
                 body = self._read_json_body()
             except Exception as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": f"INVALID_JSON: {exc}"})
+                return
+
+            if path == "/api/v1/orders":
+                if not self._require_scope(client, "submit"):
+                    return
+                if ctx.router is None:
+                    self._send_json(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        {"ok": False, "error": "ROUTER_NOT_CONFIGURED"},
+                    )
+                    return
+                try:
+                    intent = OrderIntent(
+                        venue=str(body.get("venue", "binance")),
+                        symbol=str(body.get("symbol", "BTCUSDT")),
+                        side=str(body.get("side", "BUY")),
+                        order_type=str(body.get("order_type", "limit")),
+                        notional_usd=body.get("notional_usd", 0.0),  # type: ignore[arg-type]
+                        leverage=body.get("leverage", 1),  # type: ignore[arg-type]
+                        margin_mode=str(body.get("margin_mode", "isolated")),
+                        reduce_only=bool(body.get("reduce_only", False)),
+                        stop_loss_price=body.get("stop_loss_price"),  # type: ignore[arg-type]
+                        limit_price=body.get("limit_price"),  # type: ignore[arg-type]
+                        actor=client.actor,
+                        client_order_id=str(body["client_order_id"]).strip() if body.get("client_order_id") else None,
+                        reason=str(body.get("reason", "")),
+                    )
+                    caller_quote = None
+                    caller_acct = None
+                    if ctx.trust_caller_market_data and isinstance(body.get("quote"), dict):
+                        qr = body["quote"]
+                        caller_quote = MarketQuote(
+                            symbol=intent.symbol,
+                            bid=qr.get("bid", 0.0),
+                            ask=qr.get("ask", 0.0),
+                            last=qr.get("last", 0.0),
+                            timestamp_sec=qr.get("timestamp_sec", time.time()),
+                            funding_rate_8h=qr.get("funding_rate_8h", 0.0),
+                        )
+                    if ctx.trust_caller_market_data and isinstance(body.get("account"), dict):
+                        ar = body["account"]
+                        caller_acct = AccountContext(
+                            equity_usd=ar.get("equity_usd", 10000.0),
+                            daily_pnl_pct=ar.get("daily_pnl_pct", 0.0),
+                            open_notional_usd=ar.get("open_notional_usd", 0.0),
+                        )
+                    result = ctx.router.submit_order(
+                        intent,
+                        caller_quote=caller_quote,
+                        caller_account=caller_acct,
+                    )
+                    result["actor"] = client.actor
+                    result["trust_caller_market_data"] = ctx.trust_caller_market_data
+                    status_code = HTTPStatus.SERVICE_UNAVAILABLE if result.get("error") == "MARKET_DATA_UNAVAILABLE" else HTTPStatus.OK
+                    self._send_json(status_code, result)
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
                 return
 
             if path == "/api/v1/evaluate":
@@ -297,15 +393,26 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
                         },
                     )
                     return
-                res = ctx.firewall.store.decide_proposal(
-                    proposal_id=proposal_id,
-                    approve=approve,
-                    approver=approver,
-                    totp_code=str(totp_code) if totp_code is not None else None,
-                    totp_secret=ctx.totp_secret,
-                    require_totp=require_totp,
-                    note=note,
-                )
+                if ctx.router is not None and approve:
+                    res = ctx.router.decide_and_execute_proposal(
+                        proposal_id=proposal_id,
+                        approve=approve,
+                        approver=approver,
+                        totp_code=str(totp_code) if totp_code is not None else None,
+                        totp_secret=ctx.totp_secret,
+                        require_totp=require_totp,
+                        note=note,
+                    )
+                else:
+                    res = ctx.firewall.store.decide_proposal(
+                        proposal_id=proposal_id,
+                        approve=approve,
+                        approver=approver,
+                        totp_code=str(totp_code) if totp_code is not None else None,
+                        totp_secret=ctx.totp_secret,
+                        require_totp=require_totp,
+                        note=note,
+                    )
                 if res.get("error") == "TOTP_NOT_CONFIGURED":
                     status_code = HTTPStatus.SERVICE_UNAVAILABLE
                 elif res.get("ok"):
@@ -374,6 +481,10 @@ def build_gateway_context(
     anchor_private_key: str | None = None,
     anchor_public_key: str | None = None,
     anchor_path: str | None = None,
+    executor_mode: str = "paper",
+    market_data_mode: str = "public",
+    trust_caller_market_data: bool = False,
+    testnet_venue: str = "binance",
     read_only: bool = False,
 ) -> GatewayContext:
     clients: ClientRegistry | None = None
@@ -402,11 +513,62 @@ def build_gateway_context(
     )
     firewall = OrderFirewall(policy, store)
     totp_secret = os.environ.get("QUANT_GUARD_TOTP_SECRET") or None
+
+    if market_data_mode == "static":
+        md = StaticMarketData()
+    elif market_data_mode == "public":
+        md = PublicExchangeFeed()
+    else:
+        raise ValueError(f"Unsupported market_data_mode: '{market_data_mode}'")
+
+    ledger = PaperLedger(store, market_data=md)
+    exec_mode = executor_mode.lower().strip()
+    if exec_mode == "paper":
+        executor: Any = PaperExecutor(ledger)
+    elif exec_mode == "testnet":
+        api_key = os.environ.get("QUANT_GUARD_TESTNET_API_KEY", "").strip()
+        api_secret = os.environ.get("QUANT_GUARD_TESTNET_API_SECRET", "").strip()
+        passphrase = os.environ.get("QUANT_GUARD_TESTNET_PASSPHRASE", "").strip()
+        if not api_key or not api_secret:
+            raise RuntimeError(
+                "Fail-closed: testnet executor requires QUANT_GUARD_TESTNET_API_KEY and "
+                "QUANT_GUARD_TESTNET_API_SECRET environment variables."
+            )
+        verify_testnet_key_permissions(
+            testnet_venue,
+            api_key=api_key,
+            api_secret=api_secret,
+            passphrase=passphrase,
+        )
+        extra = {"x-simulated-trading": "1"} if testnet_venue == "okx" else None
+        executor = TestnetExecutor(
+            store,
+            venue=testnet_venue,
+            api_key=api_key,
+            api_secret=api_secret,
+            passphrase=passphrase,
+            extra_headers=extra,
+        )
+    else:
+        raise ValueError(f"Unsupported executor_mode: '{executor_mode}' (expected paper or testnet)")
+
+    router = ExecutionRouter(
+        firewall=firewall,
+        market_data=md,
+        account_provider=ledger,
+        executor=executor,
+        trust_caller_market_data=trust_caller_market_data,
+    )
     return GatewayContext(
         firewall=firewall,
         read_only=read_only,
         totp_secret=totp_secret,
         clients=clients,
+        router=router,
+        ledger=ledger,
+        executor_mode=exec_mode.upper(),
+        market_data_mode=market_data_mode.upper(),
+        trust_caller_market_data=bool(trust_caller_market_data),
     )
 
 
@@ -422,6 +584,10 @@ def serve_gateway(
     anchor_private_key: str | None = None,
     anchor_public_key: str | None = None,
     anchor_path: str | None = None,
+    executor_mode: str = "paper",
+    market_data_mode: str = "public",
+    trust_caller_market_data: bool = False,
+    testnet_venue: str = "binance",
     read_only: bool = False,
 ) -> None:
     ctx = build_gateway_context(
@@ -433,11 +599,15 @@ def serve_gateway(
         anchor_private_key=anchor_private_key,
         anchor_public_key=anchor_public_key,
         anchor_path=anchor_path,
+        executor_mode=executor_mode,
+        market_data_mode=market_data_mode,
+        trust_caller_market_data=trust_caller_market_data,
+        testnet_venue=testnet_venue,
         read_only=read_only,
     )
     handler_cls = create_handler_class(ctx)
     httpd = ThreadingHTTPServer((host, port), handler_cls)
-    mode_label = "READ-ONLY" if read_only else "PAPER-SIDECAR"
+    mode_label = "READ-ONLY" if read_only else f"GATEWAY-{ctx.executor_mode}"
     print(f"QuantGuard Gateway [{mode_label}] listening on http://{host}:{port}")
     try:
         httpd.serve_forever()
@@ -464,6 +634,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--anchor-private-key", default=None, help="Ed25519 private key PEM for signed anchors")
     parser.add_argument("--anchor-public-key", default=None, help="Ed25519 public key PEM to verify anchors")
     parser.add_argument("--anchor-path", default=None, help="Path to signed anchor JSONL file")
+    parser.add_argument("--executor", choices=["paper", "testnet"], default="paper")
+    parser.add_argument("--market-data", choices=["public", "static"], default="public")
+    parser.add_argument("--testnet-venue", choices=["binance", "bybit", "okx"], default="binance")
+    parser.add_argument(
+        "--trust-caller-market-data",
+        action="store_true",
+        help="Development only: trust caller-supplied quote/account fields (shown loudly in status)",
+    )
     parser.add_argument(
         "--read-only",
         action="store_true",
@@ -481,6 +659,10 @@ def main(argv: list[str] | None = None) -> int:
         anchor_private_key=args.anchor_private_key,
         anchor_public_key=args.anchor_public_key,
         anchor_path=args.anchor_path,
+        executor_mode=args.executor,
+        market_data_mode=args.market_data,
+        trust_caller_market_data=args.trust_caller_market_data,
+        testnet_venue=args.testnet_venue,
         read_only=args.read_only,
     )
     return 0

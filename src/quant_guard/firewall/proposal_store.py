@@ -1218,6 +1218,49 @@ class ProposalStore:
                 conn.execute("ROLLBACK")
                 raise
 
+    def get_proposal(self, proposal_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            conn = self._get_conn()
+            row = conn.execute("SELECT * FROM proposals WHERE proposal_id = ?", (proposal_id,)).fetchone()
+        if row is None:
+            return None
+        item = dict(row)
+        item["intent"] = json.loads(item.pop("intent_json"))
+        item["decision"] = json.loads(item.pop("decision_json"))
+        return item
+
+    def update_proposal_status(
+        self,
+        proposal_id: str,
+        *,
+        status: str,
+        note: str = "",
+        actor: str = "system:revalidator",
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        ts = now if now is not None else time.time()
+        ts_utc = _utc_iso(ts)
+        with self._lock:
+            conn = self._get_conn()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute(
+                    "UPDATE proposals SET status = ?, decision_note = ? WHERE proposal_id = ?",
+                    (status, note, proposal_id),
+                )
+                audit = self._append_audit_in_tx(
+                    conn,
+                    event_type="HITL_PROPOSAL_STATUS_UPDATED",
+                    actor=actor,
+                    payload={"proposal_id": proposal_id, "status": status, "note": note},
+                    now=ts,
+                )
+                conn.execute("COMMIT")
+                return {"ok": True, "proposal_id": proposal_id, "status": status, "audit_hash": audit["entry_hash"], "updated_at_utc": ts_utc}
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
     def list_proposals(self, *, status: str | None = None, limit: int = 50, now: float | None = None) -> list[dict[str, Any]]:
         self.expire_stale_proposals(now=now)
         with self._lock:
