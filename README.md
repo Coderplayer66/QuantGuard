@@ -30,7 +30,7 @@ flowchart LR
 
 - **Untrusted:** AI agents and callers. Identities are bound strictly to SHA-256 hashed Bearer tokens (or pinned `--actor agent:<name>` for STDIO MCP). Caller-supplied `actor`, `approver`, `quote`, and `account` fields are ignored by default.
 - **Trusted:** The QuantGuard gateway process, its externalized HMAC key, Ed25519 anchor signing key, TOTP secret, and testnet API credentials (when enabled).
-- **Semi-trusted:** Exchange testnet endpoints. API keys with withdrawal or transfer permissions are rejected at startup (`API_KEY_WITHDRAWAL_SCOPE_FORBIDDEN`).
+- **Semi-trusted:** Exchange testnet endpoints. Testnet startup permission checks enforce the testnet URL allowlist and reject verifiable withdrawal/transfer scopes (`API_KEY_WITHDRAWAL_SCOPE_FORBIDDEN`; single venue, paper mode skips exchange checks, and OKX/Bybit missing-field parsing has known limitations).
 
 ---
 
@@ -42,7 +42,7 @@ flowchart LR
 | **Unauthenticated REST / Actor Spoofing (D1)** | SHA-256 hashed Bearer tokens (`hmac.compare_digest`), strict role/scope separation (`agent` forbidden from `decide`/`kill_clear`), MCP `--actor` pinning | Compromise of the bearer token file itself grants that client's scopes |
 | **Missing TOTP / Replay (D2, D9)** | Fail-closed `503 TOTP_NOT_CONFIGURED` on approval & kill-switch reset; atomic SQLite `totp_used` table blocks replays across restarts | RFC 6238 TOTP window (`±1` step) still permits valid codes during compromise of the TOTP device |
 | **Forged Quotes / Account State (D3)** | Gateway ignores caller `quote`/`account` by default and fetches server-side tickers/funding with TTL cache; fails closed with `MARKET_DATA_UNAVAILABLE` | Single-venue public feed manipulation or 2s TTL staleness during flash crashes |
-| **Uncontrolled Execution / Mainnet Risk (D4)** | `PaperExecutor` (default) with server-side stops; `TestnetExecutor` enforces hardcoded testnet URL allowlist + OKX `x-simulated-trading: 1`; stop failure triggers auto-flatten | Auto-flatten itself can fail during exchange outages (`flatten` error audited) |
+| **Uncontrolled Execution / Mainnet Risk (D4)** | `PaperExecutor` (default) with recorded stops (no background auto-exit loop); `TestnetExecutor` enforces hardcoded testnet URL allowlist + OKX `x-simulated-trading: 1`; stop failure triggers auto-flatten | Auto-flatten itself can fail during exchange outages (`flatten` error audited); testnet execution is experimental |
 | **Salami Splitting / Gross Exposure (D5)** | `max_gross_open_notional_usd` (`$15,000`), `actor_rolling_hitl_threshold_usd` (`$2,500/h`), `actor_rolling_hard_cap_usd` (`$8,000/h`) | Multiple colluding `agent:*` credentials share only the account gross cap, not rolling per-actor caps |
 | **Multi-Agent Blast Radius (D6)** | Per-actor velocity breaker (`6/60s`) quarantines only the runaway actor; global storm (`20/60s`) engages global `KILL_SWITCH`; lockouts excluded from counts | A coordinated swarm under `20/60s` can still place orders up to global caps |
 | **Liquidation vs Stop-Loss (D7)** | Mandatory directional SL + fee/slippage-aware buffer `(1/lev - mmr - 0.30%) * 100 / stop_pct >= 2.2x` with auto-stepdown | Default `3x` ceiling means L4 mainly intercepts very wide stops; L4 becomes primary when `max_leverage` is raised |

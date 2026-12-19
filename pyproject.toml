@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "quant-guard"
 version = "0.3.1"
-description = "QuantGuard — Zero-Trust AI Trading Safety Gateway, 8-Lock Pre-Trade Risk Firewall & Human-in-the-Loop MCP Server"
+description = "QuantGuard — Token-Authenticated Fail-Closed AI Trading Safety Gateway, 8-Lock Pre-Trade Risk Firewall & Tiered MCP Server"
 readme = "README.md"
 license = {text = "Apache-2.0"}
 requires-python = ">=3.11"

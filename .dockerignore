@@ -2,6 +2,7 @@
 .git/
 .gitignore
 .env
+.env.*
 *.env
 config/clients.yaml
 .runtime/
