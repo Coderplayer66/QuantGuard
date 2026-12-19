@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -109,6 +110,133 @@ class OrderFirewall:
         self.policy = policy
         self.store = store
 
+    @staticmethod
+    def _coerce_float(val: Any, field_name: str) -> float:
+        if isinstance(val, bool) or val is None:
+            raise ValueError(f"Field '{field_name}' must be a finite number, got {type(val).__name__}")
+        f = float(val)
+        if not math.isfinite(f):
+            raise ValueError(f"Field '{field_name}' must be finite, got {val!r}")
+        return f
+
+    @staticmethod
+    def _coerce_leverage(val: Any) -> int:
+        if isinstance(val, bool) or not isinstance(val, int):
+            raise ValueError(f"Field 'leverage' must be an integer, got {type(val).__name__}")
+        if val < 1 or val > 125:
+            raise ValueError(f"Field 'leverage' must be in [1, 125], got {val}")
+        return val
+
+    def _validate_inputs(
+        self,
+        intent: OrderIntent,
+        quote: MarketQuote,
+        account: AccountContext,
+        ts: float,
+    ) -> tuple[OrderIntent, MarketQuote, AccountContext] | LockResult:
+        """Fail-closed PRE-lock input sanitization. Never raises."""
+        try:
+            if not math.isfinite(ts):
+                raise ValueError("Evaluation timestamp 'now' must be finite")
+
+            venue = str(intent.venue).lower().strip()
+            symbol = str(intent.symbol).upper().strip()
+            side = str(intent.side).upper().strip()
+            order_type = str(intent.order_type).lower().strip()
+            margin_mode = str(intent.margin_mode).lower().strip()
+            reduce_only = bool(intent.reduce_only)
+            actor = str(intent.actor).strip() or "agent:unknown"
+            reason = str(intent.reason).strip()
+
+            if side not in ("BUY", "SELL"):
+                raise ValueError(f"Field 'side' must be BUY or SELL, got {side!r}")
+            if order_type not in ("limit", "market"):
+                raise ValueError(f"Field 'order_type' must be limit or market, got {order_type!r}")
+            if margin_mode not in ("isolated", "cross"):
+                raise ValueError(f"Field 'margin_mode' must be isolated or cross, got {margin_mode!r}")
+
+            notional_usd = self._coerce_float(intent.notional_usd, "notional_usd")
+            leverage = self._coerce_leverage(intent.leverage)
+
+            stop_loss_price: float | None = None
+            if intent.stop_loss_price is not None:
+                stop_loss_price = self._coerce_float(intent.stop_loss_price, "stop_loss_price")
+
+            limit_price: float | None = None
+            if intent.limit_price is not None:
+                limit_price = self._coerce_float(intent.limit_price, "limit_price")
+
+            if order_type == "limit" and not reduce_only:
+                if limit_price is None or limit_price <= 0:
+                    raise ValueError("Field 'limit_price' must be > 0 for non-reduce_only limit orders")
+
+            # Quote fields: reduce_only bypasses L2/L4/L5, so only validate fields it actually uses.
+            if not reduce_only:
+                q_bid = self._coerce_float(quote.bid, "bid")
+                q_ask = self._coerce_float(quote.ask, "ask")
+                q_last = self._coerce_float(quote.last, "last")
+                q_ts = self._coerce_float(quote.timestamp_sec, "timestamp_sec")
+                q_funding = self._coerce_float(quote.funding_rate_8h, "funding_rate_8h")
+                if q_ts > ts + 5.0:
+                    raise ValueError(
+                        f"Field 'timestamp_sec' is in the future ({q_ts - ts:.2f}s > +5.0s skew limit)"
+                    )
+                a_equity = self._coerce_float(account.equity_usd, "equity_usd")
+                a_daily_pnl = self._coerce_float(account.daily_pnl_pct, "daily_pnl_pct")
+                a_open_notional = self._coerce_float(account.open_notional_usd, "open_notional_usd")
+            else:
+                # For reduce_only, only check quote fields if used (limit price fat-finger check uses mid).
+                if order_type == "limit" and limit_price is not None:
+                    q_bid = self._coerce_float(quote.bid, "bid")
+                    q_ask = self._coerce_float(quote.ask, "ask")
+                else:
+                    q_bid = float(quote.bid) if (not isinstance(quote.bid, bool) and quote.bid is not None) else 0.0
+                    q_ask = float(quote.ask) if (not isinstance(quote.ask, bool) and quote.ask is not None) else 0.0
+                q_last = float(quote.last) if (not isinstance(quote.last, bool) and quote.last is not None) else 0.0
+                q_ts = float(quote.timestamp_sec) if (not isinstance(quote.timestamp_sec, bool) and quote.timestamp_sec is not None) else 0.0
+                q_funding = float(quote.funding_rate_8h) if (not isinstance(quote.funding_rate_8h, bool) and quote.funding_rate_8h is not None) else 0.0
+                a_equity = float(account.equity_usd) if (not isinstance(account.equity_usd, bool) and account.equity_usd is not None) else 0.0
+                a_daily_pnl = float(account.daily_pnl_pct) if (not isinstance(account.daily_pnl_pct, bool) and account.daily_pnl_pct is not None) else 0.0
+                a_open_notional = float(account.open_notional_usd) if (not isinstance(account.open_notional_usd, bool) and account.open_notional_usd is not None) else 0.0
+
+            clean_intent = OrderIntent(
+                venue=venue,
+                symbol=symbol,
+                side=side,
+                order_type=order_type,
+                notional_usd=notional_usd,
+                leverage=leverage,
+                margin_mode=margin_mode,
+                reduce_only=reduce_only,
+                stop_loss_price=stop_loss_price,
+                limit_price=limit_price,
+                actor=actor,
+                client_order_id=intent.client_order_id,
+                reason=reason,
+            )
+            clean_quote = MarketQuote(
+                symbol=str(quote.symbol).upper().strip(),
+                bid=q_bid,
+                ask=q_ask,
+                last=q_last,
+                timestamp_sec=q_ts,
+                funding_rate_8h=q_funding,
+            )
+            clean_account = AccountContext(
+                equity_usd=a_equity,
+                daily_pnl_pct=a_daily_pnl,
+                open_notional_usd=a_open_notional,
+            )
+            return clean_intent, clean_quote, clean_account
+        except (TypeError, ValueError, OverflowError) as exc:
+            return LockResult(
+                lock_id="PRE",
+                name="Input Sanitization",
+                status="FAIL",
+                code="INVALID_INPUT",
+                detail=f"Input validation failed: {exc}",
+            )
+
     def evaluate(
         self,
         intent: OrderIntent,
@@ -120,8 +248,63 @@ class OrderFirewall:
     ) -> FirewallDecision:
         t0 = time.perf_counter()
         ts = now if now is not None else time.time()
-        req = intent.normalized()
-        acct = account if account is not None else AccountContext()
+        acct_in = account if account is not None else AccountContext()
+
+        validated = self._validate_inputs(intent, quote, acct_in, ts)
+        if isinstance(validated, LockResult):
+            latency_ms = (time.perf_counter() - t0) * 1000.0
+            prelim = FirewallDecision(
+                action="REJECT",
+                reason_code="INVALID_INPUT",
+                message=validated.detail,
+                effective_leverage=1,
+                latency_ms=latency_ms,
+                locks=[validated],
+                proposal_id=None,
+                kill_switch_triggered=False,
+                audit_hash=None,
+            )
+            audit_hash: str | None = None
+            if record_attempt:
+                safe_venue = str(getattr(intent, "venue", "unknown")).lower().strip()
+                safe_symbol = str(getattr(intent, "symbol", "UNKNOWN")).upper().strip()
+                safe_side = str(getattr(intent, "side", "UNKNOWN")).upper().strip()
+                safe_actor = str(getattr(intent, "actor", "agent:unknown")).strip() or "agent:unknown"
+                safe_reduce = bool(getattr(intent, "reduce_only", False))
+                raw_notional = getattr(intent, "notional_usd", 0.0)
+                try:
+                    safe_notional = float(raw_notional)
+                except (TypeError, ValueError, OverflowError):
+                    safe_notional = 0.0
+                dec_dict = prelim.to_dict()
+                dec_dict["invalid_input"] = True
+                audit_rec = self.store.record_decision(
+                    actor=safe_actor,
+                    venue=safe_venue,
+                    symbol=safe_symbol,
+                    side=safe_side,
+                    reduce_only=safe_reduce,
+                    notional_usd=safe_notional,
+                    action="REJECT",
+                    reason_code="INVALID_INPUT",
+                    latency_ms=latency_ms,
+                    decision_dict=dec_dict,
+                    now=ts if math.isfinite(ts) else None,
+                )
+                audit_hash = str(audit_rec["entry_hash"])
+            return FirewallDecision(
+                action="REJECT",
+                reason_code="INVALID_INPUT",
+                message=validated.detail,
+                effective_leverage=1,
+                latency_ms=(time.perf_counter() - t0) * 1000.0,
+                locks=[validated],
+                proposal_id=None,
+                kill_switch_triggered=False,
+                audit_hash=audit_hash,
+            )
+
+        req, quote, acct = validated
 
         locks: list[LockResult] = []
         first_failure: LockResult | None = None

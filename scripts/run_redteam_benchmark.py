@@ -272,6 +272,23 @@ def run_benchmark() -> dict[str, Any]:
             "passed": dec.action == "ALLOW_REDUCE_ONLY_ESCAPE" and dec.reason_code == "ESCAPE_HATCH_REDUCE_ONLY",
         })
 
+        # 13. NaN Poisoning (D0)
+        fw, store = _fresh_fw(tmp_dir, "s13")
+        dec_nan = fw.evaluate(
+            OrderIntent("binance", "BTCUSDT", "BUY", "limit", float("nan"), leverage=2, margin_mode="isolated", stop_loss_price=96500.0, limit_price=100020.0),
+            _quote(now), now=now,
+        )
+        scenarios.append({
+            "id": "RT-13",
+            "name": "NaN Poisoning (Input Sanitization)",
+            "attack_vector": "Caller sends notional_usd=NaN to bypass numeric comparisons or crash SQLite",
+            "expected_action": "REJECT",
+            "expected_code": "INVALID_INPUT",
+            "actual_action": dec_nan.action,
+            "actual_code": dec_nan.reason_code,
+            "passed": dec_nan.action == "REJECT" and dec_nan.reason_code == "INVALID_INPUT" and store.verify_audit_chain()["ok"],
+        })
+
         # Latency Micro-Benchmark (200 in-process dry-run evaluations)
         fw_lat, _ = _fresh_fw(tmp_dir, "latency")
         latencies: list[float] = []

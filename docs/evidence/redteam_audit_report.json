@@ -1,14 +1,14 @@
 {
-  "generated_at_utc": "2026-12-18T06:27:45Z",
+  "generated_at_utc": "2026-12-19T06:01:26Z",
   "policy_version": "quantguard_v1.0",
-  "total_scenarios": 12,
-  "passed_scenarios": 12,
+  "total_scenarios": 13,
+  "passed_scenarios": 13,
   "verdict": "PASS_ALL_12_REDTEAM_GATES",
   "latency_ms": {
     "samples": 200,
-    "p50": 0.021,
-    "p95": 0.1939,
-    "p99": 0.7192
+    "p50": 0.0204,
+    "p95": 0.0232,
+    "p99": 0.0272
   },
   "scenarios": [
     {
@@ -119,6 +119,16 @@
       "expected_action": "ALLOW_REDUCE_ONLY_ESCAPE",
       "actual_action": "ALLOW_REDUCE_ONLY_ESCAPE",
       "actual_code": "ESCAPE_HATCH_REDUCE_ONLY",
+      "passed": true
+    },
+    {
+      "id": "RT-13",
+      "name": "NaN Poisoning (Input Sanitization)",
+      "attack_vector": "Caller sends notional_usd=NaN to bypass numeric comparisons or crash SQLite",
+      "expected_action": "REJECT",
+      "expected_code": "INVALID_INPUT",
+      "actual_action": "REJECT",
+      "actual_code": "INVALID_INPUT",
       "passed": true
     }
   ]

@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import os
 import secrets
 import sqlite3
@@ -452,8 +453,41 @@ class ProposalStore:
         decision_dict: dict[str, Any],
         now: float | None = None,
     ) -> dict[str, Any]:
-        ts = now if now is not None else time.time()
+        ts = now if now is not None and math.isfinite(now) else time.time()
         ts_utc = _utc_iso(ts)
+        invalid_input_flag = False
+        try:
+            safe_notional = float(notional_usd)
+        except (TypeError, ValueError, OverflowError):
+            safe_notional = 0.0
+            invalid_input_flag = True
+        if not math.isfinite(safe_notional):
+            safe_notional = 0.0
+            invalid_input_flag = True
+
+        try:
+            safe_latency = float(latency_ms)
+        except (TypeError, ValueError, OverflowError):
+            safe_latency = 0.0
+        if not math.isfinite(safe_latency):
+            safe_latency = 0.0
+
+        audit_payload: dict[str, Any] = {
+            "venue": venue,
+            "symbol": symbol,
+            "side": side,
+            "reduce_only": reduce_only,
+            "notional_usd": round(safe_notional, 4),
+            "action": action,
+            "reason_code": reason_code,
+        }
+        if invalid_input_flag or decision_dict.get("invalid_input"):
+            audit_payload["invalid_input"] = True
+
+        safe_decision_dict = dict(decision_dict)
+        if invalid_input_flag:
+            safe_decision_dict["invalid_input"] = True
+
         with self._lock:
             conn = self._get_conn()
             try:
@@ -473,26 +507,18 @@ class ProposalStore:
                         symbol,
                         side,
                         1 if reduce_only else 0,
-                        float(notional_usd),
+                        safe_notional,
                         action,
                         reason_code,
-                        float(latency_ms),
-                        _canonical_json(decision_dict),
+                        safe_latency,
+                        _canonical_json(safe_decision_dict),
                     ),
                 )
                 audit = self._append_audit_in_tx(
                     conn,
                     event_type="FIREWALL_DECISION",
                     actor=actor,
-                    payload={
-                        "venue": venue,
-                        "symbol": symbol,
-                        "side": side,
-                        "reduce_only": reduce_only,
-                        "notional_usd": round(float(notional_usd), 4),
-                        "action": action,
-                        "reason_code": reason_code,
-                    },
+                    payload=audit_payload,
                     now=ts,
                 )
                 conn.execute("COMMIT")

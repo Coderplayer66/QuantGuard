@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -149,6 +150,28 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
 ]
 
 
+def _reject_json_constant(val: str) -> Any:
+    raise ValueError(f"Non-finite JSON constant rejected: {val}")
+
+
+def _contains_non_finite(obj: Any) -> str | None:
+    if isinstance(obj, float):
+        if not math.isfinite(obj):
+            return repr(obj)
+        return None
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            bad = _contains_non_finite(v)
+            if bad is not None:
+                return f"{k}={bad}"
+    elif isinstance(obj, (list, tuple)):
+        for idx, item in enumerate(obj):
+            bad = _contains_non_finite(item)
+            if bad is not None:
+                return f"[{idx}]={bad}"
+    return None
+
+
 def _build_eval_objects(args: dict[str, Any]) -> tuple[OrderIntent, MarketQuote, AccountContext]:
     quote_raw = args.get("quote") or {}
     acct_raw = args.get("account") or {}
@@ -273,6 +296,13 @@ class QuantGuardMCPServer:
         if method == "tools/call":
             tool_name = str(params.get("name", ""))
             tool_args = params.get("arguments") or {}
+            bad_val = _contains_non_finite(tool_args)
+            if bad_val is not None:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {"code": -32602, "message": f"Invalid params: non-finite number ({bad_val})"},
+                }
             try:
                 payload = self._call_tool(tool_name, tool_args)
                 return {
@@ -311,9 +341,10 @@ class QuantGuardMCPServer:
             if not raw:
                 continue
             try:
-                msg = json.loads(raw)
-            except json.JSONDecodeError as exc:
-                err = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {exc}"}}
+                msg = json.loads(raw, parse_constant=_reject_json_constant)
+            except ValueError as exc:
+                code = -32700 if isinstance(exc, json.JSONDecodeError) else -32602
+                err = {"jsonrpc": "2.0", "id": None, "error": {"code": code, "message": f"Parse error: {exc}"}}
                 sys.stdout.write(json.dumps(err) + "\n")
                 sys.stdout.flush()
                 continue

@@ -36,7 +36,8 @@ def _dispatch_handler(
     handler_cls: type,
     method: str,
     path: str,
-    body: dict | None = None,
+    body: dict | bytes | str | None = None,
+    headers: dict[str, str] | None = None,
 ) -> tuple[int, dict[str, str], bytes]:
     """Hermetic, socket-free dispatch against BaseHTTPRequestHandler."""
     handler = object.__new__(handler_cls)
@@ -46,11 +47,22 @@ def _dispatch_handler(
     handler.client_address = ("127.0.0.1", 0)
     handler.close_connection = True
 
-    raw_body = json.dumps(body).encode("utf-8") if body is not None else b""
+    if body is None:
+        raw_body = b""
+    elif isinstance(body, bytes):
+        raw_body = body
+    elif isinstance(body, str):
+        raw_body = body.encode("utf-8")
+    else:
+        raw_body = json.dumps(body).encode("utf-8")
+
     hdrs = Message()
     if body is not None:
         hdrs["Content-Type"] = "application/json"
         hdrs["Content-Length"] = str(len(raw_body))
+    if headers:
+        for k, v in headers.items():
+            hdrs[k] = v
     handler.headers = hdrs
     handler.rfile = io.BytesIO(raw_body)
     handler.wfile = io.BytesIO()

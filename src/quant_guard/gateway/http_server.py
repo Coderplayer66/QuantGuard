@@ -79,6 +79,10 @@ class GatewayContext:
         }
 
 
+def _reject_json_constant(val: str) -> Any:
+    raise ValueError(f"Non-finite JSON constant rejected: {val}")
+
+
 def _parse_eval_payload(body: dict[str, Any]) -> tuple[OrderIntent, MarketQuote, AccountContext, bool]:
     quote_raw = body.get("quote") or {}
     acct_raw = body.get("account") or {}
@@ -138,7 +142,7 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
             if length <= 0 or length > 262_144:
                 raise ValueError("Invalid or oversized request body")
             raw = self.rfile.read(length)
-            parsed = json.loads(raw.decode("utf-8"))
+            parsed = json.loads(raw.decode("utf-8"), parse_constant=_reject_json_constant)
             if not isinstance(parsed, dict):
                 raise ValueError("JSON body must be an object")
             return parsed
