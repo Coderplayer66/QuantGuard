@@ -121,6 +121,68 @@ class GatewayOrdersTests(unittest.TestCase):
         self.assertEqual(len(pos_doc["positions"]), 1)
         self.assertEqual(len(pos_doc["open_stops"]), 1)
 
+    def test_proposals_endpoint_auth_lookup_and_filtering(self) -> None:
+        # Submit an order above the $1,500 HITL threshold to create a PENDING proposal
+        hold_body = {
+            "venue": "binance",
+            "symbol": "BTCUSDT",
+            "side": "BUY",
+            "order_type": "limit",
+            "notional_usd": 2500.0,
+            "leverage": 2,
+            "margin_mode": "isolated",
+            "stop_loss_price": 96_000.0,
+            "limit_price": 100_020.0,
+            "client_order_id": "gw_cid_hold_1",
+        }
+        c_hold, _, raw_hold = _dispatch_handler(
+            self.h, "POST", "/api/v1/orders", hold_body, headers={"Authorization": f"Bearer {self.submit_tok}"}
+        )
+        self.assertEqual(c_hold, 200)
+        hold_doc = json.loads(raw_hold)
+        self.assertEqual(hold_doc["decision"]["action"], "HOLD_FOR_HUMAN_APPROVAL")
+        pid = hold_doc["decision"]["proposal_id"]
+        self.assertTrue(pid)
+
+        # 401 without token
+        c401, _, _ = _dispatch_handler(self.h, "GET", "/api/v1/proposals")
+        self.assertEqual(c401, 401)
+
+        # 200 list with status filter using read_status token
+        c_list, _, raw_list = _dispatch_handler(
+            self.h,
+            "GET",
+            "/api/v1/proposals?status=PENDING&limit=10",
+            headers={"Authorization": f"Bearer {self.ro_tok}"},
+        )
+        self.assertEqual(c_list, 200)
+        list_doc = json.loads(raw_list)
+        self.assertTrue(list_doc["ok"])
+        self.assertTrue(any(p["proposal_id"] == pid for p in list_doc["proposals"]))
+
+        # 200 single lookup by proposal_id
+        c_one, _, raw_one = _dispatch_handler(
+            self.h,
+            "GET",
+            f"/api/v1/proposals?proposal_id={pid}",
+            headers={"Authorization": f"Bearer {self.ro_tok}"},
+        )
+        self.assertEqual(c_one, 200)
+        one_doc = json.loads(raw_one)
+        self.assertTrue(one_doc["ok"])
+        self.assertEqual(one_doc["proposal"]["proposal_id"], pid)
+        self.assertEqual(one_doc["proposal"]["status"], "PENDING")
+
+        # 404 for unknown proposal_id
+        c_404, _, raw_404 = _dispatch_handler(
+            self.h,
+            "GET",
+            "/api/v1/proposals?proposal_id=prop_does_not_exist",
+            headers={"Authorization": f"Bearer {self.ro_tok}"},
+        )
+        self.assertEqual(c_404, 404)
+        self.assertEqual(json.loads(raw_404)["error"], "PROPOSAL_NOT_FOUND")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,7 +15,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from quant_guard import __version__
 from quant_guard.audit.anchor import AnchorSigner, AnchorVerifier
@@ -261,6 +261,31 @@ def create_handler_class(ctx: GatewayContext) -> type[BaseHTTPRequestHandler]:
                     if client is None or not self._require_scope(client, "read_status"):
                         return
                 self._send_json(HTTPStatus.OK, ctx.firewall.store.verify_audit_chain())
+                return
+
+            if path == "/api/v1/proposals":
+                if not ctx.read_only:
+                    client = self._authenticate_request()
+                    if client is None or not self._require_scope(client, "read_status"):
+                        return
+                qs = parse_qs(urlparse(self.path).query)
+                pid = (qs.get("proposal_id") or [""])[0].strip()
+                if pid:
+                    if not ctx.read_only:
+                        ctx.firewall.store.expire_stale_proposals()
+                    prop = ctx.firewall.store.get_proposal(pid)
+                    if prop is None:
+                        self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "PROPOSAL_NOT_FOUND"})
+                        return
+                    self._send_json(HTTPStatus.OK, {"ok": True, "proposal": prop})
+                    return
+                status_filter = (qs.get("status") or [None])[0]
+                try:
+                    limit = max(1, min(100, int((qs.get("limit") or ["50"])[0])))
+                except (TypeError, ValueError):
+                    limit = 50
+                props = ctx.firewall.store.list_proposals(status=status_filter, limit=limit)
+                self._send_json(HTTPStatus.OK, {"ok": True, "proposals": props})
                 return
 
             if path == "/api/v1/positions":
