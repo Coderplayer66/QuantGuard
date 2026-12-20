@@ -189,7 +189,7 @@ def _reserve_idempotent(
     *,
     proposal_id: str | None = None,
     now: float | None = None,
-) -> tuple[str, ExecutionReport | None]:
+) -> tuple[str, ExecutionReport | dict[str, Any] | None]:
     if not intent.client_order_id:
         return "NO_CID", None
     actor = str(intent.actor).strip() or "agent:unknown"
@@ -216,6 +216,10 @@ def _reserve_idempotent(
                 if status == "IN_FLIGHT":
                     conn.execute("ROLLBACK")
                     return "IN_FLIGHT", None
+                if status == "HOLD_FOR_HUMAN_APPROVAL":
+                    conn.execute("COMMIT")
+                    decision_data = json.loads(str(row["report_json"]))
+                    return "REPLAY_HOLD", decision_data
                 conn.execute("COMMIT")
                 data = json.loads(str(row["report_json"]))
                 data["idempotent_replay"] = True
@@ -257,6 +261,7 @@ def _finalize_idempotent(
     report: ExecutionReport | None,
     *,
     proposal_id: str | None = None,
+    hold_decision: dict[str, Any] | None = None,
 ) -> None:
     if not intent.client_order_id:
         return
@@ -264,6 +269,23 @@ def _finalize_idempotent(
     cid = str(intent.client_order_id).strip()
     with store._lock:
         conn = store._get_conn()
+        if report is None and hold_decision is not None and proposal_id:
+            conn.execute(
+                """
+                UPDATE executions
+                SET status = 'HOLD_FOR_HUMAN_APPROVAL',
+                    proposal_id = COALESCE(?, proposal_id),
+                    report_json = ?
+                WHERE actor = ? AND client_order_id = ?
+                """,
+                (
+                    proposal_id,
+                    json.dumps(hold_decision, sort_keys=True, separators=(",", ":")),
+                    actor,
+                    cid,
+                ),
+            )
+            return
         if report is None or report.status == "ERROR":
             conn.execute(
                 "DELETE FROM executions WHERE actor = ? AND client_order_id = ? AND status = 'IN_FLIGHT'",
@@ -295,7 +317,7 @@ def _load_idempotent(store: ProposalStore, actor: str, client_order_id: str | No
             "SELECT status, report_json FROM executions WHERE actor = ? AND client_order_id = ?",
             (actor, client_order_id),
         ).fetchone()
-    if row is None or str(row["status"]) == "IN_FLIGHT":
+    if row is None or str(row["status"]) in ("IN_FLIGHT", "HOLD_FOR_HUMAN_APPROVAL"):
         return None
     data = json.loads(str(row["report_json"]))
     data["idempotent_replay"] = True
@@ -1218,12 +1240,19 @@ class ExecutionRouter:
                 "execution": None,
             }
 
-        if idem_state == "REPLAY" and prior is not None:
+        if idem_state == "REPLAY" and isinstance(prior, ExecutionReport):
             return {
                 "ok": prior.ok,
                 "idempotent_replay": True,
                 "decision": None,
                 "execution": prior.to_dict(),
+            }
+        if idem_state == "REPLAY_HOLD" and isinstance(prior, dict):
+            return {
+                "ok": True,
+                "idempotent_replay": True,
+                "decision": prior,
+                "execution": None,
             }
         if idem_state == "IN_FLIGHT":
             return {
@@ -1277,11 +1306,17 @@ class ExecutionRouter:
                     execution = self.executor.place(intent, decision, quote, now=ts)
 
             if reserved:
+                hold_dec = (
+                    decision.to_dict()
+                    if decision.action == "HOLD_FOR_HUMAN_APPROVAL" and decision.proposal_id
+                    else None
+                )
                 _finalize_idempotent(
                     self.store,
                     intent,
                     execution,
                     proposal_id=decision.proposal_id,
+                    hold_decision=hold_dec,
                 )
 
             return {

@@ -183,6 +183,68 @@ class GatewayOrdersTests(unittest.TestCase):
         self.assertEqual(c_404, 404)
         self.assertEqual(json.loads(raw_404)["error"], "PROPOSAL_NOT_FOUND")
 
+    def test_hold_proposal_idempotency_prevents_duplicate_on_retry_and_upgrades_on_approve(self) -> None:
+        hold_body = {
+            "venue": "binance",
+            "symbol": "BTCUSDT",
+            "side": "BUY",
+            "order_type": "limit",
+            "notional_usd": 2500.0,
+            "leverage": 2,
+            "margin_mode": "isolated",
+            "stop_loss_price": 96_000.0,
+            "limit_price": 100_020.0,
+            "client_order_id": "gw_cid_hold_idem_1",
+        }
+        headers = {"Authorization": f"Bearer {self.submit_tok}"}
+
+        # 1. First submit creates a single PENDING proposal
+        c1, _, r1 = _dispatch_handler(self.h, "POST", "/api/v1/orders", hold_body, headers=headers)
+        self.assertEqual(c1, 200)
+        d1 = json.loads(r1)
+        self.assertFalse(d1["idempotent_replay"])
+        self.assertEqual(d1["decision"]["action"], "HOLD_FOR_HUMAN_APPROVAL")
+        pid1 = d1["decision"]["proposal_id"]
+
+        # 2. Client timeout retry with identical cid + intent replays the SAME proposal_id (no duplicate!)
+        c2, _, r2 = _dispatch_handler(self.h, "POST", "/api/v1/orders", hold_body, headers=headers)
+        self.assertEqual(c2, 200)
+        d2 = json.loads(r2)
+        self.assertTrue(d2["idempotent_replay"])
+        self.assertEqual(d2["decision"]["action"], "HOLD_FOR_HUMAN_APPROVAL")
+        self.assertEqual(d2["decision"]["proposal_id"], pid1)
+        self.assertIsNone(d2["execution"])
+
+        # Only 1 PENDING proposal exists in store
+        pending = self.store.list_proposals(status="PENDING")
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["proposal_id"], pid1)
+
+        # 3. Same cid with different intent -> 409 IDEMPOTENCY_CONFLICT
+        mutated = {**hold_body, "notional_usd": 2600.0}
+        c_conf, _, r_conf = _dispatch_handler(self.h, "POST", "/api/v1/orders", mutated, headers=headers)
+        self.assertEqual(c_conf, 409)
+        self.assertEqual(json.loads(r_conf)["error"], "IDEMPOTENCY_CONFLICT")
+
+        # 4. Operator approves proposal -> executes & upgrades executions row to FILLED
+        app_res = self.router.decide_and_execute_proposal(
+            proposal_id=pid1,
+            approve=True,
+            approver="human:operator",
+            require_totp=False,
+            note="approve hold idem test",
+        )
+        self.assertTrue(app_res["ok"])
+        self.assertEqual(app_res["execution"]["status"], "FILLED")
+
+        # 5. Late retry after approval/fill replays FILLED execution without double-filling
+        c3, _, r3 = _dispatch_handler(self.h, "POST", "/api/v1/orders", hold_body, headers=headers)
+        self.assertEqual(c3, 200)
+        d3 = json.loads(r3)
+        self.assertTrue(d3["idempotent_replay"])
+        self.assertEqual(d3["execution"]["status"], "FILLED")
+        self.assertEqual(len(self.ledger.list_positions()), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
